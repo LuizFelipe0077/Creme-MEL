@@ -9,7 +9,7 @@ import { Catalog, CategoryShortcuts, categoryTiles } from './features/catalog/Pr
 import { lineKey, productById } from './domain/menu'
 import { CUSTOMER_ORDER_REFRESH_MS } from './domain/order-sync'
 import type { CartLine, Product } from './domain/types'
-import { catalogService, fetchMenu, getTableToken, presentationMode } from './services/catalog'
+import { catalogService, lastCatalog, fetchMenu, getTableToken, presentationMode } from './services/catalog'
 import { OrderNotice, type OrderNoticeData } from './features/cart/OrderNotice'
 import { ensureGuest, notifyOrderTabs } from './services/checkout'
 import { initializeCart, useCart } from './store/cart'
@@ -57,6 +57,8 @@ function Menu() {
       initializeCart(data.products, data.categories, scope, data.settings.maxNote)
       return data
     },
+    placeholderData: lastCatalog,
+    refetchInterval: q => q.state.error ? 8000 : 60000,
     refetchOnReconnect: true,
   })
   const table = useQuery({
@@ -76,24 +78,33 @@ function Menu() {
   const availability = useQuery({
     queryKey: ['table-ordering'],
     queryFn: () =>
-      fetchMenu<{ enabled: boolean; notice: Notice | null; refreshInMs: number | null }>(
+      fetchMenu<{ active: boolean; enabled: boolean; leaseRemainingMs?: number; notice: Notice | null; refreshInMs: number | null }>(
         '/api/ordering',
         { cache: 'no-store' },
       ),
-    enabled: validTable,
+    enabled: !demo,
+    retry: false,
     staleTime: 0,
     refetchInterval: 8000,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
-  const ordering = (demo && location.protocol === 'file:') || (validTable && availability.data?.enabled === true)
+  const [elapsedLease, setElapsedLease] = useState(0)
+  useEffect(() => {
+    const remaining = availability.data?.leaseRemainingMs
+    if (remaining == null) return
+    const timer = setTimeout(() => setElapsedLease(availability.dataUpdatedAt), Math.min(300000, Math.max(0, remaining)))
+    return () => clearTimeout(timer)
+  }, [availability.dataUpdatedAt, availability.data?.leaseRemainingMs])
+  const active = availability.data?.active === true && !availability.isError && elapsedLease !== availability.dataUpdatedAt
+  const ordering = (demo && location.protocol === 'file:') || (active && validTable && catalog.isSuccess && !catalog.isPlaceholderData && availability.data?.enabled === true)
   useEffect(() => {
     const delay = availability.data?.refreshInMs
     if (delay == null || delay > 8000) return
     const timer = setTimeout(() => void availability.refetch(), delay + 50)
     return () => clearTimeout(timer)
   }, [availability.dataUpdatedAt])
-  const tracking = validTable && !!catalog.data?.settings.tracking
+  const tracking = active && validTable && !!catalog.data?.settings.tracking
   const [preparing, setPreparing] = useState<OrderNoticeData | null>(null)
   const [dismissed, setDismissed] = useState('')
   const preparingId = useRef('')
@@ -157,7 +168,7 @@ function Menu() {
   const noticeKey = (notice: OrderNoticeData) => notice.id + ':' + notice.version
   const noLongerPreparing = preparing && updates.data?.checkedPreparingId === preparing.id
     && !updates.data.preparingActive
-  const candidate = validTable ? latest ?? (noLongerPreparing ? null : preparing) : null
+  const candidate = active && validTable ? latest ?? (noLongerPreparing ? null : preparing) : null
   const notice = candidate && noticeKey(candidate) !== dismissed ? candidate : null
   const unread = validUpdates ? Math.max(0, (updates.data?.unread ?? 0) - Number(!!latest && noticeKey(latest) === dismissed)) : 0
   function dismissNotice() {
@@ -173,7 +184,7 @@ function Menu() {
     if (availability.data) previousMode.current = ordering
   }, [ordering])
   useEffect(() => {
-    if (validTable) {
+    if (active && validTable) {
       try {
         sessionStorage.removeItem('creme-mel.receipt.' + token)
       } catch {
@@ -181,7 +192,7 @@ function Menu() {
       }
       void ensureGuest().catch(() => {})
     }
-  }, [token, validTable])
+  }, [token, validTable, active])
   async function checkMode() {
     if (demo) return true
     await table.refetch({ throwOnError: true })
@@ -189,7 +200,8 @@ function Menu() {
     return !!result.data?.enabled
   }
   const { lines, save } = useCart()
-  const { products = [], categories = [], settings, featuredAppearance } = catalog.data || {}
+  const menu = catalog.isError ? lastCatalog() : catalog.data ?? lastCatalog()
+  const { products, categories, settings, featuredAppearance } = menu
   const tiles = useMemo(() => categoryTiles(categories, featuredAppearance), [categories, featuredAppearance])
   const activeCategory =
     selected === 'todos' || tiles.some((tile) => tile.id === selected) ? selected : 'destaques'
@@ -246,7 +258,7 @@ function Menu() {
       <Header
         count={count}
         unread={unread}
-        showHistory={validTable || ordering}
+        showHistory={(active && validTable) || ordering}
         onHistory={() => setPanel({ type: 'history' })}
         ordering={ordering}
         settings={settings}
@@ -258,7 +270,8 @@ function Menu() {
         onAbout={() => setPanel({ type: 'about' })}
       />
       <main className="cm-main">
-        {validTable && availability.data?.notice && <ConsultationNotice notice={availability.data.notice} />}
+        {!demo && !active ? <ConsultationNotice notice={{ title: 'Cardápio disponível para consulta', message: 'Neste momento, os pedidos são realizados diretamente com nossa equipe.' }} />
+          : validTable && availability.data?.notice && <ConsultationNotice notice={availability.data.notice} />}
         <div role="status" aria-atomic="true">
           {notice ? <OrderNotice notice={notice} dismiss={dismissNotice} /> : token && !demo && (
             <div className="cm-service-bar">
@@ -271,47 +284,28 @@ function Menu() {
           )}
         </div>
         <Hero
-          banners={catalog.data?.banners}
+          banners={menu.banners}
           ordering={ordering}
           exploreOnly={!validTable && !ordering}
           products={products}
           onExplore={() => go('cardapio')}
           onOpen={openProduct}
         />
-        {catalog.data ? (
-          <>
-            <CategoryShortcuts
-              tiles={tiles}
-              selected={query.trim() ? '' : activeCategory}
-              choose={choose}
-            />
-            <Catalog
-              ordering={ordering}
-              products={products}
-              categories={categories}
-              tiles={tiles}
-              selected={activeCategory}
-              query={query}
-              choose={choose}
-              onOpen={openProduct}
-            />
-          </>
-        ) : catalog.isError ? (
-          <section id="cardapio" className="empty-state">
-            <h2>Não foi possível carregar o cardápio</h2>
-            <p>{catalog.error.message}</p>
-            <button className="primary-button" onClick={() => catalog.refetch()}>
-              Tentar novamente
-            </button>
-          </section>
-        ) : (
-          <div id="cardapio" className="skeleton-grid" role="status" aria-label="Carregando cardápio">
-            <i />
-            <i />
-            <i />
-            <i />
-          </div>
-        )}
+        <CategoryShortcuts
+          tiles={tiles}
+          selected={query.trim() ? '' : activeCategory}
+          choose={choose}
+        />
+        <Catalog
+          ordering={ordering}
+          products={products}
+          categories={categories}
+          tiles={tiles}
+          selected={activeCategory}
+          query={query}
+          choose={choose}
+          onOpen={openProduct}
+        />
       </main>
       <Footer demo={demo} name={settings?.name || 'Creme & Mel'} />
       {ordering && <CartDock lines={lines} onClick={openCart} />}
@@ -382,7 +376,7 @@ function Menu() {
             </div>
           </Dialog>
         )}
-        {panel?.type === 'history' && (validTable || ordering) && (
+        {panel?.type === 'history' && ((validTable && active) || ordering) && (
           <MyOrders
             token={token}
             live={!!settings?.tracking}

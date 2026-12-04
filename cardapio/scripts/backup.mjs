@@ -87,8 +87,10 @@ export async function restoreBackup(source, target) {
   try {
     const clearGuests = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='guest_sessions'").get()
       ? 'UPDATE orders SET guestId=NULL; DELETE FROM guest_sessions;' : ''
+    const revokeServer = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operational_authority'").get()
+      ? "UPDATE operational_authority SET credential=NULL, instance=NULL, holder=NULL, expires=0, pairing=NULL, generation=generation+1, state='REVOKED'; " : ''
     db.exec(
-      "BEGIN IMMEDIATE; " + clearGuests + " DELETE FROM sessions; UPDATE print_agents SET active=0; UPDATE print_jobs SET status='uncertain', leaseHash=NULL,leaseUntil=NULL,attemptId=NULL,message='Backup restaurado: conferir comandas antes de reimprimir.' WHERE status IN ('reserved','sending','pending','reprint_requested'); UPDATE print_attempts SET status='uncertain' WHERE status IN ('reserved','sending'); COMMIT;",
+      "BEGIN IMMEDIATE; " + revokeServer + clearGuests + " DELETE FROM sessions; UPDATE print_agents SET active=0; UPDATE print_jobs SET status='uncertain', leaseHash=NULL,leaseUntil=NULL,attemptId=NULL,message='Backup restaurado: conferir comandas antes de reimprimir.' WHERE status IN ('reserved','sending','pending','reprint_requested'); UPDATE print_attempts SET status='uncertain' WHERE status IN ('reserved','sending'); COMMIT;",
     )
   } finally {
     db.close()

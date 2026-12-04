@@ -1,3 +1,4 @@
+import { ServerControl } from './ServerControl'
 import { lazy, Suspense, useState } from 'react'
 import { KeyRound, Pencil, Plus } from 'lucide-react'
 import { api, useAction, useResource } from './api'
@@ -82,6 +83,7 @@ function Security() {
     [edit, setEdit] = useState<AdminUser | null | undefined>(undefined)
   return (
     <>
+      <ServerControl />
       <section className="adm-panel adm-pad">
         <div className="adm-section-title">
           <h2>Usuários e permissões</h2>

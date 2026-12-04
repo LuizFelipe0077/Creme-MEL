@@ -1,5 +1,7 @@
 # API de pedidos Creme & Mel
 
+A ativação por instalação, o servidor operacional e o procedimento para migrar a loja existente estão no [guia de release](../docs/release.md).
+
 O mesmo manipulador Fetch atende o Node local e o Worker. O adaptador de desenvolvimento usa SQLite em arquivo, chaves estrangeiras e transações. O Worker usa D1 para os registros, R2 para os arquivos de imagem e Static Assets para a aplicação. O catálogo inicial contém 44 produtos em 11 categorias.
 
 ## Operação local
@@ -39,7 +41,7 @@ As rotas `/api/v1/...` e `/api/...` têm os mesmos contratos. Valores monetário
 | `POST /api/admin/tables/batch`                                       | `{ start, count }` registra até 100 mesas em uma transação. Conflito de numeração impede o lote inteiro.                                                                                    |
 | `POST /api/admin/tables/:id/rotate`                                  | Emite outro token e invalida o anterior.                                                                                                                                                    |
 | `GET /api/admin/tables/:id`                                          | Mesa e agregado de pedidos não cancelados em `summary.total`, `orders` e `open`.                                                                                                            |
-| `GET /api/admin/orders` | Lista até 100 pedidos das últimas 24 horas, do mais recente ao mais antigo em todos os filtros. O cursor `before` usa a sequência interna, disponível em `sequence`. O campo `number` contém o número exibido ao cliente. Operações usam `id`. Os itens incluem a descrição e os rótulos dos grupos gravados na compra, quando disponíveis. |
+| `GET /api/admin/orders` | Lista até 100 pedidos das últimas 24 horas ou ainda em preparação, do mais recente ao mais antigo em todos os filtros. O cursor `before` usa a sequência interna, disponível em `sequence`. O campo `number` contém o número exibido ao cliente. Operações usam `id`. Os itens incluem a descrição e os rótulos dos grupos gravados na compra, quando disponíveis. |
 | `GET /api/admin/orders/latest` | Sequência interna do último pedido para o alerta sonoro opcional. |
 | `GET /api/me/order-updates` e `POST /api/me/order-updates` | Contador e aviso contextual da sessão. O POST reconhece pares `id`, `version` sem ampliar o vencimento. |
 | `PATCH /api/admin/orders/:id` | Finaliza ou cancela um pedido em preparação. Registra histórico, horário e auditoria. `cancellationReasonPublic` é opcional e aceita até 180 caracteres. |

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { encode } from 'fast-png'
 import { handle } from '../api.mjs'
 import { saveUser } from '../auth.mjs'
+import { activeFixture } from './active-fixture.mjs'
 import { localEnv } from '../local-db.mjs'
 import { one } from '../common.mjs'
 import { defaultBanners } from '../home.mjs'
@@ -13,6 +14,7 @@ import { defaultBanners } from '../home.mjs'
 test('Home 3.0 no banco e na API', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'creme-home-'))
   let env = localEnv(dir)
+  await activeFixture(env.DB)
   t.after(async () => { env.close(); await rm(dir, {recursive: true, force: true}) })
 
   let owner = '', operator = ''

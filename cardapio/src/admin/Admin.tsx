@@ -27,6 +27,9 @@ import { Tables } from './Tables'
 import { Orders } from './Orders'
 import { Printing } from './Printing'
 import { Dashboard } from './Dashboard'
+import { ServerControl } from './ServerControl'
+import { useQuery } from '@tanstack/react-query'
+import { fetchMenu } from '../services/catalog'
 import { Settings } from './Settings'
 import type { AdminUser } from './types'
 import './admin.css'
@@ -144,6 +147,8 @@ function Shell() {
     admin = user?.role === 'owner',
     allowed = pages.filter((p) => !p.owner || admin),
     active = allowed.find((p) => p.id === page)
+  const connection = useQuery({ queryKey: ['operational-status'], enabled: !!user,
+    queryFn: () => fetchMenu<{ active: boolean }>('/api/ordering'), refetchInterval: 8000 })
   const [ordersVisit, setOrdersVisit] = useState(0)
   const notify = useCallback((s: string) => setNotice(s), [])
   const sessionExpired = useCallback(() => {
@@ -347,7 +352,8 @@ function Shell() {
           </header>
           <main id="admin-content" tabIndex={-1}>
             <Feedback error={error} />
-            <ConfirmationProvider key={active?.id}>{content}</ConfirmationProvider>
+            <ConfirmationProvider key={active?.id}>{connection.data?.active && !connection.isError ? content :
+              <><p role="status">Aguardando conexão do servidor operacional.</p>{admin && <ServerControl />}</>}</ConfirmationProvider>
           </main>
         </div>
         <div className="adm-notice" role="status">

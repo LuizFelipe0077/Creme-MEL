@@ -46,6 +46,7 @@ const listener = async (req, res) => {
         })
       const response = await handle(request, {
         ...env,
+        LEASE_SECONDS: process.env.LEASE_SECONDS,
         CLIENT_IP: req.socket.remoteAddress || 'loopback',
       })
       res.writeHead(response.status, Object.fromEntries(response.headers))

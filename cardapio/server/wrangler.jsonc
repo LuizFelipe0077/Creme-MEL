@@ -5,7 +5,7 @@
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat"],
   "triggers": { "crons": ["* * * * *"] },
-  "vars": { "METRICS_SAMPLE_RATE": "0.01" },
+  "vars": { "METRICS_SAMPLE_RATE": "0.01", "LEASE_SECONDS": "60" },
   "assets": {
     "directory": "../dist",
     "binding": "ASSETS",

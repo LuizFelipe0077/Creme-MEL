@@ -101,23 +101,25 @@ export async function heartbeat(db, a, data) {
 async function expire(db) {
   const time = now(),
     ms = Date.now()
+  const expired = `((leaseUntil<=? AND status IN ('reserved','sending')) OR
+    (status='reserved' AND authorityGeneration IS NOT (SELECT generation FROM operational_authority)))`
   await db.batch([
     stmt(
       db,
-      "UPDATE print_attempts SET status=CASE status WHEN 'reserved' THEN 'expired' ELSE 'uncertain' END,updatedAt=?,message='Concessão expirada' WHERE id IN (SELECT attemptId FROM print_jobs WHERE leaseUntil<=? AND status IN ('reserved','sending'))",
+      `UPDATE print_attempts SET status=CASE status WHEN 'reserved' THEN 'expired' ELSE 'uncertain' END,updatedAt=?,message='Concessão expirada' WHERE id IN (SELECT attemptId FROM print_jobs WHERE ${expired})`,
       time,
       ms,
     ),
     stmt(
       db,
-      "UPDATE print_jobs SET status=CASE status WHEN 'reserved' THEN CASE reprint WHEN 1 THEN 'reprint_requested' ELSE 'pending' END ELSE 'uncertain' END,updatedAt=?,message=CASE status WHEN 'sending' THEN 'Agente desconectado durante envio. Conferir a via física.' ELSE 'Reserva expirada antes do envio.' END,leaseHash=NULL,leaseUntil=NULL,attemptId=NULL WHERE leaseUntil<=? AND status IN ('reserved','sending')",
+      `UPDATE print_jobs SET status=CASE status WHEN 'reserved' THEN CASE reprint WHEN 1 THEN 'reprint_requested' ELSE 'pending' END ELSE 'uncertain' END,updatedAt=?,message=CASE status WHEN 'sending' THEN 'Agente desconectado durante envio. Conferir a via física.' ELSE 'Reserva expirada antes do envio.' END,leaseHash=NULL,leaseUntil=NULL,attemptId=NULL WHERE ${expired}`,
       time,
       ms,
     ),
   ])
 }
-const activeJob = `j.createdAt>? AND (j.orderId IS NULL OR EXISTS(
-  SELECT 1 FROM orders WHERE id=j.orderId AND createdAt>?
+const activeJob = `((j.orderId IS NULL AND j.createdAt>?) OR EXISTS(
+  SELECT 1 FROM orders WHERE id=j.orderId AND (createdAt>? OR status='em_preparacao')
 ))`
 
 export async function printStatus(db) {
@@ -157,8 +159,8 @@ export async function queueJob(db, user, orderId, input) {
   const q = []
   if (orderId) {
     const cutoff = last24HoursStart()
-    required(await one(db, 'SELECT id FROM orders WHERE id=? AND createdAt>?', orderId, cutoff))
-    q.push(guard(db, 'EXISTS(SELECT 1 FROM orders WHERE id=? AND createdAt>?)', orderId, cutoff))
+    required(await one(db, 'SELECT id FROM orders WHERE id=? AND (createdAt>? OR status=\'em_preparacao\')', orderId, cutoff))
+    q.push(guard(db, 'EXISTS(SELECT 1 FROM orders WHERE id=? AND (createdAt>? OR status=\'em_preparacao\'))', orderId, cutoff))
     q.push(
       guard(
         db,
@@ -196,7 +198,8 @@ export async function claim(db, a) {
   const result = await db.batch([
     stmt(
       db,
-      `UPDATE print_jobs SET status='reserved',agentId=?,leaseHash=?,leaseUntil=?,attemptId=?,updatedAt=?
+      `UPDATE print_jobs SET status='reserved',agentId=?,leaseHash=?,leaseUntil=?,attemptId=?,updatedAt=?,
+        authorityGeneration=(SELECT generation FROM operational_authority)
       WHERE id=(SELECT j.id FROM print_jobs j WHERE j.status IN ('pending','reprint_requested') AND ${activeJob}
         ORDER BY j.createdAt,j.rowid LIMIT 1) RETURNING id,orderId,kind,reprint`,
       a.id,
@@ -264,14 +267,17 @@ export async function progress(db, a, id, action, input) {
     ),
     time = now(),
     cutoff = last24HoursStart(),
+    visible = action === 'start'
+      ? ` AND j.authorityGeneration=(SELECT generation FROM operational_authority) AND ${activeJob}`
+      : '',
+    windowParams = action === 'start' ? [cutoff, cutoff] : [],
     job = await one(
       db,
-      `SELECT j.* FROM print_jobs j WHERE j.id=? AND j.agentId=? AND j.leaseHash=? AND ${activeJob}`,
+      `SELECT j.* FROM print_jobs j WHERE j.id=? AND j.agentId=? AND j.leaseHash=?${visible}`,
       id,
       a.id,
       hash,
-      cutoff,
-      cutoff,
+      ...windowParams,
     )
   if (!job) fail(409, 'Reserva expirada ou pertencente a outro agente.', 'LEASE_LOST')
   const status =
@@ -292,13 +298,12 @@ export async function progress(db, a, id, action, input) {
   await db.batch([
     guard(
       db,
-      `EXISTS(SELECT 1 FROM print_jobs j WHERE j.id=? AND j.leaseHash=? AND j.status=? AND j.leaseUntil>? AND ${activeJob})`,
+      `EXISTS(SELECT 1 FROM print_jobs j WHERE j.id=? AND j.leaseHash=? AND j.status=? AND j.leaseUntil>?${visible})`,
       id,
       hash,
       job.status,
       Date.now(),
-      cutoff,
-      cutoff,
+      ...windowParams,
     ),
     stmt(
       db,

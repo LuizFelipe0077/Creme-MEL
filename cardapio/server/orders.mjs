@@ -19,6 +19,7 @@ import {
 import { readCatalog } from './catalog.mjs'
 import { activeTable } from './tables.mjs'
 import { last24HoursStart } from './calendar.mjs'
+import { leaseGuard, requireLease } from './authority.mjs'
 import { availability } from './availability.mjs'
 
 export const ordersWithReads = 'SELECT o.*, r.version, r.readVersion FROM orders o JOIN order_reads r ON r.orderId=o.id'
@@ -152,7 +153,7 @@ export async function hydrate(db, rows) {
   return orders
 }
 export async function getOrder(db, id) {
-  const o = required(await one(db, ordersWithReads + ' WHERE o.id=? AND o.createdAt>?', id, last24HoursStart()))
+  const o = required(await one(db, ordersWithReads + ' WHERE o.id=? AND (o.createdAt>? OR o.status=\'em_preparacao\')', id, last24HoursStart()))
   return (await hydrate(db, [o]))[0]
 }
 export const publicOrder = (o) => {
@@ -182,6 +183,7 @@ function assertOrdering(config, time) {
   return state
 }
 export async function createOrder(db, input, ip, guest) {
+  const generation = await requireLease(db)
   const data = orderSchema.parse(input),
     table = await activeTable(db, data.tableToken)
   const hash = await digest(JSON.stringify(sortedKeys(data))),
@@ -278,11 +280,11 @@ export async function createOrder(db, input, ip, guest) {
          UNION ALL
          SELECT step + 1, label % 99 + 1 FROM candidates
          WHERE step < 99 AND EXISTS (
-           SELECT 1 FROM orders occupied WHERE occupied.displayNumber = candidates.label
+           SELECT 1 FROM orders occupied WHERE occupied.labelReserved=1 AND occupied.displayNumber = candidates.label
          )
        )
        SELECT CASE WHEN step < 99 THEN label END FROM candidates ORDER BY step DESC LIMIT 1),
-      max(100, number, (SELECT coalesce(max(displayNumber) + 1, 100) FROM orders))
+      max(100, number, (SELECT coalesce(max(displayNumber) + 1, 100) FROM orders WHERE labelReserved=1))
     ) WHERE id=?`, id),
     stmt(db, 'INSERT INTO order_reads(orderId,adminUnread,readVersion) VALUES(?,0,1)', id),
     stmt(
@@ -312,10 +314,11 @@ export async function createOrder(db, input, ip, guest) {
     ),
   ]
   try {
-    await db.batch(q)
+    await db.batch([leaseGuard(db, generation), ...q])
   } catch (e) {
     const dupe = await find()
     if (dupe) return replay(db, dupe, hash, guest)
+    if (await requireLease(db) !== generation) fail(409, 'A autorização do servidor mudou.', 'LEASE_LOST')
     await checkRetired()
     assertOrdering(await settings(db))
     throw e
@@ -332,7 +335,7 @@ export async function transition(db, user, id, input) {
         .pipe(clean(180)).default(''),
     })
     .parse(input)
-  const old = required(await one(db, 'SELECT status FROM orders WHERE id=? AND createdAt>?', id, last24HoursStart()))
+  const old = required(await one(db, 'SELECT status FROM orders WHERE id=? AND (createdAt>? OR status=\'em_preparacao\')', id, last24HoursStart()))
   if (old.status === status) return getOrder(db, id)
   if (old.status !== 'em_preparacao')
     fail(409, 'O pedido já foi finalizado ou cancelado.')
@@ -340,7 +343,7 @@ export async function transition(db, user, id, input) {
     fail(422, 'O motivo público só pode ser informado ao cancelar um pedido.')
   const time = now()
   const q = [
-    guard(db, 'EXISTS(SELECT 1 FROM orders WHERE id=? AND status=? AND createdAt>?)', id, old.status, last24HoursStart()),
+    guard(db, 'EXISTS(SELECT 1 FROM orders WHERE id=? AND status=? AND (createdAt>? OR status=\'em_preparacao\'))', id, old.status, last24HoursStart()),
     status === 'cancelado'
       ? stmt(db, 'UPDATE orders SET status=?,cancelledAt=?,cancellationReasonPublic=? WHERE id=?',
           status, time, cancellationReasonPublic || null, id)
@@ -374,13 +377,12 @@ export async function transition(db, user, id, input) {
     if (latest.status !== old.status) fail(409, 'O pedido já foi finalizado ou cancelado.')
     throw error
   }
-  return getOrder(db, id)
+  return (await hydrate(db, [required(await one(db, ordersWithReads + ' WHERE o.id=?', id))]))[0]
 }
 
 export async function finalizeDueOrders(db, at = Date.now()) {
   const time = new Date(at).toISOString()
-  const cutoff = last24HoursStart(at)
-  const due = `SELECT id FROM orders WHERE status='em_preparacao' AND createdAt>? AND createdAt<=(
+  const due = `SELECT id FROM orders WHERE status='em_preparacao' AND createdAt<=(
     SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ?, printf('-%d minutes', json_extract(data,'$.orderAutoFinalize.minutes')))
     FROM settings WHERE id=1 AND json_type(data,'$.orderAutoFinalize.enabled')='true'
     AND json_type(data,'$.orderAutoFinalize.minutes')='integer'
@@ -390,24 +392,24 @@ export async function finalizeDueOrders(db, at = Date.now()) {
   // Update the status last so each statement sees the same eligible orders.
   await db.batch([
     stmt(db, `INSERT INTO order_history(orderId,status,actor,reason,createdAt)
-      SELECT id,'finalizado','Sistema','Temporizador de preparo',? FROM (${due})`, time, cutoff, time),
+      SELECT id,'finalizado','Sistema','Temporizador de preparo',? FROM (${due})`, time, time),
     stmt(db, `INSERT INTO audit_logs(actor,action,target,createdAt)
-      SELECT 'Sistema','order.finalizado',id,? FROM (${due})`, time, cutoff, time),
-    stmt(db, `UPDATE order_reads SET version=version+1 WHERE orderId IN (${due})`, cutoff, time),
-    stmt(db, `UPDATE orders SET status='finalizado',finalizedAt=? WHERE id IN (${due})`, time, cutoff, time),
+      SELECT 'Sistema','order.finalizado',id,? FROM (${due})`, time, time),
+    stmt(db, `UPDATE order_reads SET version=version+1 WHERE orderId IN (${due})`, time),
+    stmt(db, `UPDATE orders SET status='finalizado',finalizedAt=? WHERE id IN (${due})`, time, time),
   ])
 }
 export async function tableOrderSummary(db, tableId) {
   const cutoff = last24HoursStart()
   return one(db, `SELECT coalesce(sum(total),0) AS total,count(*) AS orders,
     count(CASE WHEN status='em_preparacao' THEN 1 END) AS open
-    FROM orders o WHERE o.tableId=? AND o.status<>'cancelado' AND o.createdAt>?`, tableId, cutoff)
+    FROM orders o WHERE o.tableId=? AND o.status<>'cancelado' AND (o.createdAt>? OR o.status='em_preparacao')`, tableId, cutoff)
 }
 
 export async function listOrders(db, params) {
   const cutoff = last24HoursStart()
   const status = params.get('status')
-  const where = ['o.createdAt>?']
+  const where = ["(o.createdAt>? OR o.status='em_preparacao')"]
   const values = [cutoff]
   if (status) {
     where.push('o.status=?')

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { PassThrough } from 'node:stream'
 import { setImmediate } from 'node:timers/promises'
 import { encode } from 'fast-png'
+import { activeFixture } from './active-fixture.mjs'
 import { localEnv } from '../local-db.mjs'
 import { handle } from '../api.mjs'
 import { saveUser } from '../auth.mjs'
@@ -37,6 +38,7 @@ test('primeiro acesso mantém o usuário e permite corrigir a senha sem exibi-la
 test('banco real, contratos públicos, permissões, idempotência e impressão', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'creme-api-test-'))
   let env = localEnv(dir)
+  await activeFixture(env.DB)
   t.after(async () => {
     env.close()
     await rm(dir, { recursive: true, force: true })

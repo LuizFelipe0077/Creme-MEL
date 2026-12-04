@@ -5,11 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { handle } from '../api.mjs'
 import { saveUser } from '../auth.mjs'
+import { activeFixture } from './active-fixture.mjs'
 import { localEnv } from '../local-db.mjs'
 
 test('cardápio impresso lê uma revisão atual do catálogo e exige proprietário', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cm-print-menu-'))
   const env = localEnv(dir)
+  await activeFixture(env.DB)
   t.after(async () => { env.close(); await rm(dir, { recursive: true, force: true }) })
   const endpoint = 'admin/print-menu'
   let owner = ''

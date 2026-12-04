@@ -4,13 +4,15 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import worker, { handle } from '../api.mjs'
+import { activeFixture } from './active-fixture.mjs'
 import { localEnv } from '../local-db.mjs'
 import { saveUser } from '../auth.mjs'
 import { one, run } from '../common.mjs'
 
-test('janela móvel exclui pedidos e impressão expirados sem reiniciar a sequência', async (t) => {
+test('janela móvel preserva pedidos abertos e arquiva os resolvidos sem reiniciar a sequência', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'creme-cycle-test-'))
   const env = localEnv(dir)
+  await activeFixture(env.DB)
   t.after(async () => { env.close(); await rm(dir, { recursive: true, force: true }) })
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2030-06-04T02:59:00Z') })
   const time = value => t.mock.timers.setTime(Date.parse(value))
@@ -100,31 +102,31 @@ test('janela móvel exclui pedidos e impressão expirados sem reiniciar a sequê
   assert.equal((await get('admin/orders')).orders.length, 4)
   assert.equal((await jobs()).length, 6)
   time('2030-06-05T02:59:00Z')
-  assert.deepEqual((await get('admin/orders')).orders.map(o => o.id), [fresh.id])
-  assert.deepEqual((await get('admin/orders?status=em_preparacao')).orders.map(o => o.id), [fresh.id])
+  assert.deepEqual((await get('admin/orders')).orders.map(o => o.id), [fresh.id, preparing.id])
+  assert.deepEqual((await get('admin/orders?status=em_preparacao')).orders.map(o => o.id), [fresh.id, preparing.id])
   assert.deepEqual((await get('admin/orders?status=finalizado')).orders, [])
   assert.deepEqual((await get('admin/orders?status=cancelado')).orders, [])
   assert.equal((await call('GET', 'admin/orders/' + waitingPrint.id)).status, 404)
-  assert.equal((await call('PATCH', 'admin/orders/' + preparing.id, { status: 'cancelado' })).status, 404)
+  assert.equal((await call('GET', 'admin/orders/' + preparing.id)).status, 200)
   assert.equal((await call('POST', 'admin/orders/' + waitingPrint.id + '/reprint', { reason: 'Pedido expirado' })).status, 404)
   assert.deepEqual((await history()).map(o => o.id), [fresh.id])
   assert.equal((await call('POST', 'orders', firstPayload, { cookie: guest })).body.code, 'IDEMPOTENCY_CONFLICT')
   const printing = await get('admin/printing')
-  assert.deepEqual(printing.jobs.map(job => job.orderId), [fresh.id])
-  assert.equal(printing.pendingCount, 1)
+  assert.deepEqual(printing.jobs.map(job => job.orderId), [fresh.id, preparing.id])
+  assert.equal(printing.pendingCount, 2)
   assert.equal(printing.lastPrinted, null)
-  assert.deepEqual(printing.attempts, [])
+  assert.equal(printing.attempts[0].jobId, oldJob.id)
   const claimed = await handle(new Request('https://loja.example/api/agent/claim', {
     method: 'POST', headers: { Authorization: 'Bearer ' + secret },
   }), env)
-  assert.equal((await claimed.json()).job.orderId, fresh.id)
+  assert.equal((await claimed.json()).job.orderId, preparing.id)
 
   await worker.scheduled({}, env)
   await worker.scheduled({}, env)
-  for (const table of ['orders', 'order_items', 'order_reads', 'order_history', 'print_jobs', 'print_attempts']) {
-    assert.equal((await one(env.DB, `SELECT count(*) AS n FROM ${table}`)).n, 1, table)
-  }
-  assert.equal((await one(env.DB, "SELECT count(*) AS n FROM audit_logs WHERE action GLOB 'order.*' OR action GLOB 'print.*'")).n, 0)
+  assert.equal((await one(env.DB, 'SELECT count(*) AS n FROM orders')).n, 4)
+  assert.equal((await one(env.DB, 'SELECT count(*) AS n FROM orders WHERE labelReserved=0')).n, 2)
+  assert.equal((await one(env.DB, 'SELECT count(*) AS n FROM print_jobs')).n, 6)
+  assert.equal((await call('PATCH', 'admin/orders/' + preparing.id, { status: 'cancelado' })).status, 200)
   assert.equal((await one(env.DB, 'SELECT count(*) AS n FROM dining_tables')).n, 2)
   assert.equal((await one(env.DB, 'SELECT count(*) AS n FROM print_agents')).n, 1)
   assert.equal((await call('POST', 'orders', firstPayload, { cookie: guest })).body.code, 'IDEMPOTENCY_CONFLICT')

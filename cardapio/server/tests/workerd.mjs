@@ -2,6 +2,7 @@ import { unstable_splitSqlQuery } from 'wrangler'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { resolve, join } from 'node:path'
 import { readFile, readdir } from 'node:fs/promises'
+import { secret } from '../common.mjs'
 import assert from 'node:assert/strict'
 import { hashPassword } from '../auth.mjs'
 const workerPath = resolve(process.argv[2] || 'server/.wrangler/server-build/api.js')
@@ -50,6 +51,17 @@ try {
   }
   assert.equal((await ask('GET', 'catalog')).products.length, 44)
   await ask('POST', 'admin/login', { username: 'teste', password: pw })
+  const instance = crypto.randomUUID(), holder = crypto.randomUUID(), credential = secret()
+  async function agent(action, data, token = credential) {
+    const r = await mf.dispatchFetch('http://localhost/api/operational/' + action, { method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ instance, holder, ...data }) })
+    assert.ok(r.ok, 'operational/' + action + ' ' + r.status)
+    return r.json()
+  }
+  const { code } = await ask('POST', 'admin/server/pair', { generation: 0 })
+  await agent('pair', { credential }, code)
+  const { generation } = await agent('acquire', {})
   const { table } = await ask('POST', 'admin/tables', { number: 5 })
   tableToken = table.token
   const basket = {
@@ -122,9 +134,7 @@ try {
   await db.prepare("UPDATE orders SET createdAt='2025-01-01T03:00:00.000Z' WHERE id=?").bind(saved.order.id).run()
   await worker.scheduled({ cron: '* * * * *', scheduledTime: Date.now() })
   assert.deepEqual((await ask('GET', 'admin/orders')).orders, [])
-  for (const table of ['orders', 'order_items', 'order_history', 'order_reads', 'print_jobs', 'print_attempts']) {
-    assert.equal((await db.prepare(`SELECT count(*) AS n FROM ${table}`).first()).n, 0, table)
-  }
+  assert.equal((await db.prepare('SELECT labelReserved FROM orders WHERE id=?').bind(saved.order.id).first()).labelReserved, 0)
   await db.prepare("UPDATE sqlite_sequence SET seq=99 WHERE name='orders'").run()
   await ask('PATCH', 'admin/settings/table-ordering', { enabled: true })
   await ask('POST', 'guest-session')
@@ -142,7 +152,7 @@ try {
   await ask('PATCH', 'admin/orders/' + cancelled.id, { status: 'cancelado' })
   await db.prepare('UPDATE orders SET createdAt=? WHERE id IN (?,?)')
     .bind(new Date(Date.now() - 120000).toISOString(), timed.id, cancelled.id).run()
-  const tick = () => worker.scheduled({ cron: '* * * * *', scheduledTime: Date.now() })
+  const tick = () => agent('work', { generation })
   await tick()
   assert.equal((await ask('GET', 'admin/orders/' + timed.id)).order.status, 'em_preparacao')
   await ask('PATCH', 'admin/settings', { orderAutoFinalize: { enabled: true, minutes: 1 } })

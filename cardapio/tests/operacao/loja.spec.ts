@@ -463,7 +463,7 @@ test('a foto de fábrica da categoria aparece como imagem e aceita enquadramento
     expect(category.imageFrame).toMatchObject({ zoom: 90, x: 1 })
     await page.goto('/')
     const image = page.getByRole('button', { name: 'Açaí Expresso', exact: true }).locator('img')
-    expect(await image.evaluate((img: HTMLImageElement) => img.style.transform)).toBe('translate(1%, 0%) scale(0.9)')
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.style.transform)).toBe('translate(1%, 0%) scale(0.9)')
   } finally {
     const { updatedAt, ...originalData } = original
     const restored = await page.request.patch(path, { data: { ...originalData, imageFrame: null } })

@@ -40,7 +40,8 @@ try {
       await document.fonts.ready
       await Promise.all(
         [...document.images]
-          .filter((i) => i.getBoundingClientRect().top < innerHeight)
+          .filter((i) => i.getClientRects().length && i.getBoundingClientRect().bottom > 0 && i.getBoundingClientRect().top < innerHeight)
+          .map((i) => { i.loading = 'eager'; return i })
           .map((i) => i.decode().catch(() => {})),
       )
     })

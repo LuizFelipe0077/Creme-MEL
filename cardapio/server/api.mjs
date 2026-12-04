@@ -40,12 +40,13 @@ import { maintainOperationalData } from './retention.mjs'
 import { last24HoursStart } from './calendar.mjs'
 import { orderingStatus } from './availability.mjs'
 import { monitor } from './metrics.mjs'
+import { currentLease, fencedDatabase, manageServer, offlineNotice, operate, requireLease } from './authority.mjs'
 import { homeEditor } from './home.mjs'
 import { validationResponse } from './validation.mjs'
 
 async function admin(env, req, parts, ip) {
-  const db = env.DB,
-    [resource, id, action] = parts,
+  let db = env.DB
+  const [resource, id, action] = parts,
     method = req.method,
     params = new URL(req.url).searchParams
   if (resource === 'login' && method === 'POST' && !id) {
@@ -58,6 +59,11 @@ async function admin(env, req, parts, ip) {
     return json({ ok: true }, 200, { 'Set-Cookie': await logout(db, req) })
   if (user.role !== 'owner' && !(resource === 'orders' || (resource === 'printing' && method === 'GET')))
     fail(403, 'Seu perfil não tem permissão para esta operação.', 'FORBIDDEN')
+  if (resource === 'server') return manageServer(db, user, req, id)
+  if (method !== 'GET') {
+    db = fencedDatabase(db, await requireLease(db))
+    env = { ...env, DB: db }
+  }
   if (resource === 'print-menu' && !id && method === 'GET') {
     const { categories, products, revision, settings } = await publicCatalog(db)
     return json({ revision, categories, products, brand: settings.name, logo: settings.logoUrl || '/images/logo-horizontal.webp' })
@@ -251,10 +257,12 @@ async function dispatch(req, env) {
     const origin = req.headers.get('origin')
     if (
       !['GET', 'HEAD'].includes(method) &&
-      ((origin && origin !== url.origin) || req.headers.get('sec-fetch-site') === 'cross-site')
+      ((origin && origin !== url.origin && origin !== env.PUBLIC_WEB_ORIGIN) || req.headers.get('sec-fetch-site') === 'cross-site')
     )
       fail(403, 'Origem da solicitação inválida.', 'ORIGIN')
     const ip = env.CLIENT_IP || req.headers.get('CF-Connecting-IP') || 'unknown'
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.protocol !== 'https:') fail(403, 'HTTPS obrigatório.')
+    if (resource === 'operational' && method === 'POST' && !action) return await operate(env, req, id, ip)
     if (method === 'GET' && resource === 'health')
       return json({ ok: true, service: 'creme-mel', version: 2 })
     if (method === 'GET' && resource === 'catalog') {
@@ -274,8 +282,12 @@ async function dispatch(req, env) {
     if (method === 'GET' && resource === 'media' && id) return await media(env, id)
     if (method === 'GET' && resource === 'tables' && id)
       return json({ table: await activeTable(db, id) })
-    if (method === 'GET' && resource === 'ordering' && !id)
-      return json(orderingStatus(await settings(db)))
+    if (method === 'GET' && resource === 'ordering' && !id) {
+      const lease = await currentLease(db)
+      if (!lease) return json({ active: false, enabled: false, notice: offlineNotice, refreshInMs: null })
+      return json({ active: true, ...orderingStatus(await settings(db)), leaseRemainingMs: Math.max(0, lease.expires - Date.now()) })
+    }
+    if (resource === 'guest-session' || resource === 'me' || resource === 'track') await requireLease(db)
     if (method === 'POST' && resource === 'guest-session' && !id) return await startGuest(db, req, ip)
     if (resource === 'me' && id === 'order-updates' && !action) {
       if (method === 'GET') return await orderUpdates(db, req)
@@ -312,9 +324,9 @@ async function dispatch(req, env) {
     if (resource === 'agent' && method === 'POST') {
       const a = await authenticateAgent(db, req)
       if (id === 'heartbeat') return json(await heartbeat(db, a, await body(req)))
-      if (id === 'claim') return json(await claim(db, a))
+      if (id === 'claim') return json(await claim(fencedDatabase(db, await requireLease(db)), a))
       if (id === 'jobs' && action && ['start', 'result'].includes(extra))
-        return json(await progress(db, a, action, extra, await body(req)))
+        return json(await progress(extra === 'start' ? fencedDatabase(db, await requireLease(db)) : db, a, action, extra, await body(req)))
     }
     fail(404, 'Recurso não encontrado.', 'NOT_FOUND')
   } catch (e) {

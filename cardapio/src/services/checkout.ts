@@ -79,6 +79,8 @@ export async function sendOrder(
     }
     throw error
   })
+  if (typeof receipt?.order?.id !== 'string' || !Number.isInteger(receipt.order.total) || typeof receipt.trackingToken !== 'string')
+    throw new MenuRequestError('Confira a confirmação do pedido antes de tentar novamente.', 'INVALID_RECEIPT', 502)
   try {
     localStorage.setItem('creme-mel.had-order', '1')
   } catch {

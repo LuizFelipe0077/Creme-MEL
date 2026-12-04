@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { activeFixture } from './active-fixture.mjs'
 import { localEnv } from '../local-db.mjs'
 import { all, one, run, uid } from '../common.mjs'
 import { createOrder, getOrder, listOrders, transition } from '../orders.mjs'
@@ -11,6 +12,7 @@ import { saveTable } from '../tables.mjs'
 test('100 clientes simultâneos recebem números únicos, com reenvio e fila por ID', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'creme-order-number-'))
   let env = localEnv(dir)
+  await activeFixture(env.DB)
   t.after(async () => {
     env.close()
     await rm(dir, { recursive: true, force: true })

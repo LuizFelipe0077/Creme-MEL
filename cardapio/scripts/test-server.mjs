@@ -1,3 +1,5 @@
+import { activeFixture } from '../server/tests/active-fixture.mjs'
+import { localEnv } from '../server/local-db.mjs'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,6 +20,9 @@ const owner = spawnSync(process.execPath, ['server/cli.mjs', 'owner', process.en
 })
 if (owner.status !== 0)
   throw Error('Não foi possível preparar o banco isolado de testes: ' + owner.stderr)
+const fixture = localEnv(directory)
+if (!process.env.CREME_QA_OFFLINE) await activeFixture(fixture.DB)
+fixture.close()
 const api = spawn(process.execPath, ['server/local.mjs'], { env, stdio: 'inherit', windowsHide: true })
 api.once('exit', (code) => {
   process.exitCode = code ?? 0

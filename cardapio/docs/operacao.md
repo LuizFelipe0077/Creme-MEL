@@ -53,11 +53,11 @@ Se o preço mudar, o servidor pede revisão do carrinho. Para suspender novos pe
 
 A **Visão geral** mostra o dia civil de São Paulo. **Valor registrado** soma os pedidos finalizados e **Valor dos cancelados** soma os pedidos cancelados. Pedidos cancelados entram na contagem de pedidos recebidos e no contador de cancelamentos. As unidades e o ranking consideram os pedidos em preparação e finalizados. **Nesta semana** conta os pedidos recebidos de segunda-feira até hoje.
 
-A central **Pedidos** abre em **Em preparação**. Os quatro filtros, o histórico do cliente e a fila de impressão respeitam uma janela de 24 horas a partir da criação do pedido, inclusive com pendências. Trabalhos de impressão sem pedido, como testes, expiram 24 horas após a própria criação. O painel calcula a janela no servidor e exibe os horários de São Paulo.
+A central **Pedidos** abre em **Em preparação**. O histórico do cliente segue a janela de 24 horas e a validade da sessão. A central da equipe e a fila de impressão incluem também pedidos ainda em preparação. Trabalhos de impressão sem pedido, como testes, expiram 24 horas após a própria criação. O painel calcula a janela no servidor e exibe os horários de São Paulo.
 
-Aos 24 horas, os dados deixam de estar disponíveis para consulta ou impressão. A limpeza no banco ativo roda a cada minuto, além da inicialização do servidor local. Ela exclui pedidos, itens, adicionais, eventos, leituras, trabalhos e tentativas de impressão vinculados. Backups feitos anteriormente têm retenção própria.
+Os pedidos resolvidos saem da visualização após a janela. O banco conserva os pedidos, itens, adicionais, eventos e registros de impressão. A manutenção trata sessões vencidas e libera a numeração visual de pedidos resolvidos fora da janela.
 
-A numeração visível circula de **01 a 99** e usa apenas números livres. Com os 99 ocupados, os pedidos recebem números a partir de **100**. Um número pode voltar a ser usado quando o pedido anterior sai do banco pela retenção de 24 horas. O banco mantém uma sequência interna contínua.
+A numeração visível circula de **01 a 99** e usa apenas números livres. Com os 99 ocupados, os pedidos recebem números a partir de **100**. Um número pode voltar a ser usado após a liberação da numeração do pedido anterior pela manutenção. O banco mantém uma sequência interna contínua.
 
 Na aba **Em preparação**, use os atalhos ao lado de **Ver pedido** para finalizar ou cancelar com confirmação. Em **Configurações → Pedidos**, o temporizador opcional finaliza pedidos que ainda estiverem em preparação quando atingirem o prazo definido. O prazo conta do envio, inclusive para pedidos que já estavam em preparação. O servidor verifica os prazos a cada minuto e registra a finalização no histórico do pedido.
 

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { activeFixture } from './active-fixture.mjs'
 import { localEnv } from '../local-db.mjs'
 import { handle } from '../api.mjs'
 import { saveUser } from '../auth.mjs'
@@ -56,6 +57,7 @@ test('atualização preserva pedidos anteriores, comanda, pausa da loja e preço
 test('histórico privado, expiração e controle consistente de pedidos na mesma mesa', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'creme-guest-test-'))
   const env = localEnv(dir)
+  await activeFixture(env.DB)
   t.after(async () => {
     env.close()
     await rm(dir, { recursive: true, force: true })

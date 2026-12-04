@@ -1,3 +1,4 @@
+import { apiFetch } from '../services/http'
 import { useInfiniteQuery, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { AdminOrder } from './types'
 import { ADMIN_ORDER_REFRESH_MS } from '../domain/order-sync'
@@ -14,7 +15,7 @@ export class ApiError extends Error {
 }
 export async function api<T>(path: string, method = 'GET', data?: unknown, revision?: { ifMatch?: string; onRead?(etag: string): void }): Promise<T> {
   const isFile = data instanceof FormData
-  const response = await fetch('/api/admin/' + path, {
+  const response = await apiFetch('/api/admin/' + path, {
     method,
     credentials: 'same-origin',
     headers: { ...(data !== undefined && !isFile ? { 'Content-Type': 'application/json' } : {}), ...(revision?.ifMatch ? { 'If-Match': revision.ifMatch } : {}) },
@@ -121,7 +122,7 @@ export function saveBlob(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
 export async function downloadApi(path: string, filename: string) {
-  const response = await fetch('/api/admin/' + path, { credentials: 'same-origin' })
+  const response = await apiFetch('/api/admin/' + path, { credentials: 'same-origin' })
   if (!response.ok) throw Error('A exportação falhou. Verifique sua sessão e tente novamente.')
   const type = response.headers.get('content-type') || ''
   if (type.includes('text/html')) throw Error('A exportação está indisponível.')

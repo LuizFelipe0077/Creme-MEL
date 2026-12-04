@@ -1,5 +1,7 @@
 # Creme & Mel · Sistema de pedidos
 
+Para instalar esta versão, parear um servidor ou preparar a publicação, siga o [guia de release](docs/release.md). A operação da loja exige uma reserva válida.
+
 A versão 2 integra o cardápio público, o painel da loja e a estação de impressão. O catálogo inicial contém 44 produtos em 11 categorias. A mesa vem do token do QR e o servidor recalcula os preços antes de registrar o pedido e criar a comanda na mesma transação.
 
 A atualização do cardápio inclui **Meus pedidos**, o modo de consulta e o crédito da desenvolvedora. Consulte o [relatório da atualização](docs/atualizacao-cardapio.md) para os contratos, a migração, os testes e a instalação em uma loja existente.

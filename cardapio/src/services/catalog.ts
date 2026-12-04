@@ -1,3 +1,5 @@
+import published from '../data/published-catalog.json'
+import { apiFetch } from './http'
 import type { Banner, FeaturedAppearance } from '../domain/home'
 import banners from '../data/home-banners.json'
 import { catalog, categories } from '../data/catalog'
@@ -18,6 +20,7 @@ export interface PublicSettings {
   maxLines: number
 }
 export interface PublicCatalog {
+  revision?: number
   products: Product[]
   featuredAppearance?: FeaturedAppearance
   banners: Banner[]
@@ -51,7 +54,7 @@ export class MenuRequestError extends Error {
 export async function fetchMenu<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
-    response = await fetch(path, { ...init, signal: init?.signal ?? AbortSignal.timeout(15000) })
+    response = await apiFetch(path, init)
   } catch {
     throw new MenuRequestError('Confira a conexão e tente novamente.', 'NETWORK', 0)
   }
@@ -91,28 +94,50 @@ const presentationCategoryImages: Record<string, string> = {
   sorvetes: 'atalho-sobremesas.webp',
   cremes: 'hero-sm.webp',
 }
+function bundledCatalog(): PublicCatalog {
+  return {
+    products: catalog,
+    banners: banners as Banner[],
+    categories: categories
+      .map((category) => ({ ...category, imageUrl: imageUrl(presentationCategoryImages[category.id]) }))
+      .sort((a, b) => presentationOrder.indexOf(a.id) - presentationOrder.indexOf(b.id)),
+    settings: {
+      name: 'Creme & Mel',
+      about: '',
+      tableOrderingEnabled: true,
+      receiving: 'open',
+      message: '',
+      tracking: false,
+      maxNote: 240,
+      maxQuantity: 99,
+      maxLines: 40,
+    },
+  }
+}
+
+function verified(value: unknown): value is PublicCatalog {
+  const data = value as Partial<PublicCatalog> | null
+  return (
+    !!data &&
+    typeof data.settings?.name === 'string' &&
+    Number.isInteger(data.settings.maxQuantity) &&
+    Array.isArray(data.products) &&
+    Array.isArray(data.categories) &&
+    Array.isArray(data.banners) &&
+    data.products.every(
+      (p) => p && typeof p.name === 'string' && Array.isArray(p.variants) && Array.isArray(p.groups),
+    )
+  )
+}
+export function lastCatalog(): PublicCatalog {
+  return presentationMode() ? bundledCatalog() : (published as unknown as PublicCatalog)
+}
 export const catalogService = {
   async list(): Promise<PublicCatalog> {
-    if (presentationMode())
-      return {
-        products: catalog,
-        banners: banners as Banner[],
-        categories: categories
-          .map((category) => ({ ...category, imageUrl: imageUrl(presentationCategoryImages[category.id]) }))
-          .sort((a, b) => presentationOrder.indexOf(a.id) - presentationOrder.indexOf(b.id)),
-        settings: {
-          name: 'Creme & Mel',
-          about: '',
-          tableOrderingEnabled: true,
-          receiving: 'open',
-          message: '',
-          tracking: false,
-          maxNote: 240,
-          maxQuantity: 99,
-          maxLines: 40,
-        },
-      }
-    return fetchMenu<PublicCatalog>('/api/catalog')
+    if (presentationMode()) return bundledCatalog()
+    const value = await fetchMenu<PublicCatalog>('/api/catalog')
+    if (!verified(value)) throw Error('Catálogo indisponível.')
+    return value
   },
   table(token: string) {
     return fetchMenu<{ table: Table }>('/api/tables/' + encodeURIComponent(token))

@@ -14,6 +14,7 @@ import {PNG} from 'pngjs'
 import jsQR from 'jsqr'
 import {build,preview} from 'vite'
 import {localEnv} from '../../../server/local-db.mjs'
+import {activeFixture} from '../../../server/tests/active-fixture.mjs'
 import {saveUser} from '../../../server/auth.mjs'
 import { verifyHomeContent } from './home-content.mjs'
 
@@ -22,7 +23,7 @@ const home = process.argv.includes('--home')
 const temp=await mkdtemp(join(tmpdir(),'creme-admin-qa-')),folder=join(root,'docs','visual',home?'home3':'admin')
 async function allocatePort(){const socket=createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');const port=socket.address().port;await new Promise(resolve=>socket.close(resolve));return port}
 const port=process.env.CREME_ADMIN_QA_PORT||String(await allocatePort()),url='http://127.0.0.1:'+port,password=randomBytes(28).toString('base64url')
-const env=localEnv(temp);await saveUser(env.DB,{username:'homologacao'},null,{username:'qa-admin',password,role:'owner'});env.close()
+const env=localEnv(temp);await activeFixture(env.DB);await saveUser(env.DB,{username:'homologacao'},null,{username:'qa-admin',password,role:'owner'});env.close()
 await mkdir(folder,{recursive:true})
 const apiPort=String(await allocatePort()),apiOrigin='http://127.0.0.1:'+apiPort
 const service=spawn(process.execPath,['server/local.mjs'],{cwd:root,env:{...process.env,CREME_DATA_DIR:temp,CREME_PORT:apiPort},stdio:['ignore','pipe','pipe'],windowsHide:true})

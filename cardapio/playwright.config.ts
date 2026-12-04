@@ -33,11 +33,14 @@ export default defineConfig({
       testMatch: /operacao[\\/]expediente\.spec\.ts/,
       use: { baseURL: scheduleURL },
     },
-    { name: 'cardapio', testIgnore: /operacao[\\/]/ },
+    { name: 'release', testMatch: '**/release.spec.ts', use: { baseURL: 'http://127.0.0.1:' + (Number(schedulePort) + 1) } },
+    { name: 'cardapio', testIgnore: [/operacao[\\/]/, /release\.spec\.ts/] },
     { name: 'historico', testMatch: /operacao[\\/]historico\.spec\.ts/, use: { baseURL: historyURL } },
     { name: 'operacao', testMatch: /operacao[\\/]loja\.spec\.ts/, use: { baseURL: operationsURL } },
   ],
   webServer: [
+    { command: 'node scripts/test-server.mjs', url: 'http://127.0.0.1:' + (Number(schedulePort) + 1) + '/api/health',
+      env: { CREME_QA_PORT: String(Number(schedulePort) + 1), CREME_QA_OFFLINE: '1' }, timeout: 40000 },
     {
       command: 'node scripts/test-server.mjs',
       url: scheduleURL + '/api/health',
