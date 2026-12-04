@@ -44,6 +44,13 @@ const derive = (value, salt) =>
       err ? reject(err) : resolve(buffer.toString('hex')),
     ),
   )
+// Only this generator can provision a fast credential. User-chosen passwords still use scrypt.
+export async function generateAccessKey() {
+  const password = 'cmk1_' + secret()
+  const salt = secret()
+  return { password, hash: 'random-key-v1$' + salt + '$' + await digest(salt + ':' + password) }
+}
+
 export async function hashPassword(value) {
   passwordSchema.parse(value)
   const salt = secret()
@@ -130,10 +137,11 @@ export async function login(db, req, data, ip) {
   await rateLimit(db, 'login-ip:' + (await digest(ip)), 40, 900)
   await rateLimit(db, 'login-user:' + (await digest(u.username.toLowerCase())), 10, 900)
   const account = await one(db, 'SELECT * FROM users WHERE username=?', u.username)
-  const [format, salt, stored] = (
-    account?.hash || 'scrypt-v1$00000000000000000000000000000000$' + '0'.repeat(64)
-  ).split('$')
-  const derived = await (format === 'pbkdf2-v1' ? legacyDerive : derive)(u.password, salt)
+  const looksLikeKey = /^cmk1_[a-f0-9]{64}$/.test(u.password)
+  const [format, salt, stored] = (account?.hash ||
+    (looksLikeKey ? 'random-key-v1' : 'scrypt-v1') + '$' + '0'.repeat(64) + '$' + '0'.repeat(64)).split('$')
+  const derived = await (format === 'random-key-v1' ? digest(salt + ':' + u.password)
+    : (format === 'pbkdf2-v1' ? legacyDerive : derive)(u.password, salt))
   if (!constantEqual(derived, stored) || !account?.active)
     fail(401, 'Usuário ou senha incorretos.', 'AUTH')
   const value = secret(),

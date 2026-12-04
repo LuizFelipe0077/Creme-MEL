@@ -97,6 +97,7 @@ export async function sanitizeImage(source) {
   }
 }
 export async function upload(env, req, user) {
+  if (!env.IMAGES) fail(503, 'O armazenamento de fotos ainda não foi configurado.', 'MEDIA_UNAVAILABLE')
   const db = env.DB,
     max = (await settings(db)).uploadMaxBytes
   if (!/^multipart\/form-data;/i.test(req.headers.get('content-type') || ''))
@@ -143,6 +144,7 @@ export async function upload(env, req, user) {
 export async function media(env, id) {
   if (!/^[a-f0-9-]{36}$/.test(id)) fail(404, 'Imagem ausente.')
   const meta = required(await one(env.DB, 'SELECT mime FROM assets WHERE id=?', id), 'Imagem ausente.')
+  if (!env.IMAGES) fail(503, 'O armazenamento de fotos ainda não foi configurado.', 'MEDIA_UNAVAILABLE')
   const obj = required(await env.IMAGES.get(id), 'Imagem ausente.')
   return new Response(obj.body, {
     headers: {

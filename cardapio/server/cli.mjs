@@ -1,6 +1,8 @@
 import { writeFile } from 'node:fs/promises'
 import { localEnv } from './local-db.mjs'
-import { saveUser, hashPassword } from './auth.mjs'
+import { relative, isAbsolute, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { saveUser, hashPassword, generateAccessKey, usernameSchema } from './auth.mjs'
 import { agentSecret } from './printing.mjs'
 import { one, uid, now } from './common.mjs'
 import { ownerCredentials } from './owner-prompt.mjs'
@@ -19,10 +21,29 @@ async function firstAccess(db) {
   }
   console.log(`Cadastro concluído. Entre no painel com o usuário ${credentials.username} e a senha que você escolheu.`)
 }
-const [cmd, arg, out] = process.argv.slice(2)
+const [cmd, arg, out, keyFile, newRole = 'owner'] = process.argv.slice(2)
 let env
 try {
-  if (cmd === 'cloud-owner') {
+  if (cmd === 'cloud-key') {
+    const username = usernameSchema.parse(arg)
+    if (!out || !keyFile || !['owner', 'operator'].includes(newRole))
+      throw Error('Uso: node server/cli.mjs cloud-key USUARIO SQL_PRIVADO JSON_PRIVADO [owner|operator]')
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    for (const path of [out, keyFile]) {
+      const subpath = relative(root, resolve(path))
+      if (!subpath.startsWith('..' + sep) && !isAbsolute(subpath))
+        throw Error('Guarde o SQL e a credencial fora do repositório.')
+    }
+    if (resolve(out).toLowerCase() === resolve(keyFile).toLowerCase())
+      throw Error('Use caminhos distintos para o SQL e para a credencial.')
+    const { hash, password } = await generateAccessKey()
+    await writeFile(keyFile, JSON.stringify({ username, password }) + '\n', { flag: 'wx', mode: 0o600 })
+    await writeFile(out, `INSERT INTO users(id,username,hash,role,active,createdAt)
+VALUES('${uid()}','${username}','${hash}','${newRole}',1,'${now()}')
+ON CONFLICT(username) DO UPDATE SET hash=excluded.hash;
+DELETE FROM sessions WHERE userId=(SELECT id FROM users WHERE username='${username}');\n`, { flag: 'wx', mode: 0o600 })
+    console.log('SQL e chave aleatória foram gravados nos arquivos privados informados.')
+  } else if (cmd === 'cloud-owner') {
     if (!arg || !out) throw Error('Uso: node server/cli.mjs cloud-owner USUARIO CAMINHO_SQL_PRIVADO')
     const { username, password } = await ownerCredentials(arg)
     const hash = await hashPassword(password)
@@ -57,7 +78,7 @@ try {
       console.log('Banco e catálogo prontos.')
     } else
       throw Error(
-        'Comandos: first-access | has-owner | migrate | owner USUARIO | agent NOME | cloud-owner USUARIO ARQUIVO',
+        'Comandos: first-access | has-owner | migrate | owner USUARIO | agent NOME | cloud-owner USUARIO ARQUIVO | cloud-key USUARIO SQL JSON [owner|operator]',
       )
   }
 } catch (e) {

@@ -16,7 +16,7 @@ A foto mostra uma impressora térmica Epson na loja. A etiqueta de modelo, as po
 
 ## Iniciar o simulador
 
-A impressora lógica de produção atende cada pedido gravado pelo backend. Em **Impressão**, crie uma credencial de agente. Na pasta do projeto, copie `print-agent/agent.example.json` para um arquivo de configuração da estação. O campo `backend` recebe a origem HTTPS publicada, ou `http://127.0.0.1:8787` no computador que executa o servidor local.
+A impressora lógica de produção atende cada pedido gravado pelo backend. Na Cloudflare, o Worker grava pedidos e comandas com a Epson ligada ou desligada. A estação recupera os trabalhos pendentes quando volta a conectar. Quando a API estiver inacessível, a estação retoma trabalhos e confirmações ao reconectar conforme o estado de cada tentativa. Em **Impressão**, crie uma credencial de agente. Na pasta do projeto, copie `print-agent/agent.example.json` para um arquivo de configuração da estação. O campo `backend` recebe a origem HTTPS publicada, ou `http://127.0.0.1:8787` no computador que executa o servidor local.
 
 Para uso continuado no Windows, execute na conta que tem acesso à fila instalada:
 

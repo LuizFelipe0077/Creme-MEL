@@ -6,6 +6,7 @@
   "outputDirectory": "dist",
   "git": { "deploymentEnabled": false },
   "rewrites": [
+    { "source": "/api", "destination": "https://api.example.invalid/api" },
     { "source": "/api/:path*", "destination": "https://api.example.invalid/api/:path*" },
     { "source": "/mesa/:token", "destination": "/index.html" },
     { "source": "/admin/:path*", "destination": "/index.html" }

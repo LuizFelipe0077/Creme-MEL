@@ -65,7 +65,7 @@ function Menu() {
     queryKey: ['table', token],
     queryFn: () => catalogService.table(token),
     enabled: !!token && !demo,
-    refetchInterval: 60000,
+    refetchInterval: q => q.state.error ? 8000 : 60000,
     refetchOnWindowFocus: 'always',
   })
   const validTable = !!table.data?.table && !table.isError
@@ -78,14 +78,14 @@ function Menu() {
   const availability = useQuery({
     queryKey: ['table-ordering'],
     queryFn: () =>
-      fetchMenu<{ active: boolean; enabled: boolean; leaseRemainingMs?: number; notice: Notice | null; refreshInMs: number | null }>(
+      fetchMenu<{ mode?: 'cloud'; active: boolean; enabled: boolean; leaseRemainingMs?: number; notice: Notice | null; refreshInMs: number | null }>(
         '/api/ordering',
         { cache: 'no-store' },
       ),
     enabled: !demo,
     retry: false,
     staleTime: 0,
-    refetchInterval: 8000,
+    refetchInterval: q => !token && q.state.data?.mode === 'cloud' && !q.state.error ? 60000 : 8000,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })

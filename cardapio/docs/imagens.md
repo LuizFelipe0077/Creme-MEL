@@ -40,7 +40,7 @@ As imagens de card têm 896 × 630 e 448 × 315 pixels. O sufixo `-sm` identific
 
 ## Materiais para validação
 
-As fotos `17.30.20`, `17.30.42`, `17.35.24` e `17.35.52` mostram sobremesas com frutas, caldas e chocolate. A apresentação visual não determina a receita nem o tamanho comercial de cada copo. Esses arquivos permanecem disponíveis para o proprietário identificar. O arquivo `666` é outra cópia da foto do trio de iogurtes.
+As fotos `17.30.20`, `17.30.42`, `17.35.24` e `17.35.52` mostram sobremesas com frutas, caldas e chocolate. A apresentação visual não determina a receita nem o tamanho comercial de cada copo. Esses arquivos permanecem disponíveis para o proprietário identificar. A foto original do trio de iogurtes é `17.37.56`. A cópia `666`, idêntica byte a byte, foi removida.
 
 As cinco páginas impressas foram conferidas para identificar produtos e regras. As figuras impressas são pequenas e trazem retícula, contornos e textos próximos. Enquanto um produto aguarda uma foto identificável, o card utiliza o ícone da categoria. Para incluir uma nova foto, abra **Produtos** no painel, edite o item, selecione a imagem, ajuste o recorte e salve. A imagem cadastrada passa a aparecer no cardápio.
 

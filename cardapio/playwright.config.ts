@@ -40,7 +40,7 @@ export default defineConfig({
   ],
   webServer: [
     { command: 'node scripts/test-server.mjs', url: 'http://127.0.0.1:' + (Number(schedulePort) + 1) + '/api/health',
-      env: { CREME_QA_PORT: String(Number(schedulePort) + 1), CREME_QA_OFFLINE: '1' }, timeout: 40000 },
+      env: { CREME_QA_PORT: String(Number(schedulePort) + 1), CREME_QA_OFFLINE: '1', LEASE_SECONDS: '15' }, timeout: 40000 },
     {
       command: 'node scripts/test-server.mjs',
       url: scheduleURL + '/api/health',

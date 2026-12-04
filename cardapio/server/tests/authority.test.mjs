@@ -64,6 +64,7 @@ test('reserva exclusiva persistente, expiração e transferência', async (t) =>
     const result = await op(a, 'acquire')
     assert.equal(result.status, 200)
     generation = result.data.generation
+    assert.equal((await op(a, 'acquire')).data.generation, generation)
     assert.equal((await status()).active, true)
   })
   await t.test('B · segunda identidade e segundo processo rejeitados', async () => {

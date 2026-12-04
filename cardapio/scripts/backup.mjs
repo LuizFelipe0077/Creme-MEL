@@ -59,7 +59,7 @@ export async function exportBackup(dataDir, target) {
   )
   return ids.length
 }
-export async function restoreBackup(source, target) {
+export async function restoreBackup(source, target, { migration = false } = {}) {
   const manifest = JSON.parse(await readFile(join(source, 'manifest.json'), 'utf8'))
   if (manifest.version !== 1 || !manifest.files?.['store.sqlite'])
     throw Error('Manifesto inválido ou backup incompleto.')
@@ -85,13 +85,23 @@ export async function restoreBackup(source, target) {
   // A restored database may contain old sessions or print jobs already fulfilled at the store.
   const db = new DatabaseSync(join(target, 'store.sqlite'))
   try {
-    const clearGuests = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='guest_sessions'").get()
+    const clearGuests = !migration && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='guest_sessions'").get()
       ? 'UPDATE orders SET guestId=NULL; DELETE FROM guest_sessions;' : ''
     const revokeServer = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operational_authority'").get()
       ? "UPDATE operational_authority SET credential=NULL, instance=NULL, holder=NULL, expires=0, pairing=NULL, generation=generation+1, state='REVOKED'; " : ''
-    db.exec(
-      "BEGIN IMMEDIATE; " + revokeServer + clearGuests + " DELETE FROM sessions; UPDATE print_agents SET active=0; UPDATE print_jobs SET status='uncertain', leaseHash=NULL,leaseUntil=NULL,attemptId=NULL,message='Backup restaurado: conferir comandas antes de reimprimir.' WHERE status IN ('reserved','sending','pending','reprint_requested'); UPDATE print_attempts SET status='uncertain' WHERE status IN ('reserved','sending'); COMMIT;",
-    )
+    const recoverPrinting = migration
+      ? `UPDATE print_jobs SET status=CASE status WHEN 'sending' THEN 'uncertain'
+          ELSE CASE reprint WHEN 1 THEN 'reprint_requested' ELSE 'pending' END END,
+          leaseHash=NULL,leaseUntil=NULL,attemptId=NULL,message='Migração: conferir os envios de resultado incerto.'
+          WHERE status IN ('reserved','sending');
+        UPDATE print_attempts SET status=CASE status WHEN 'reserved' THEN 'expired' ELSE 'uncertain' END
+          WHERE status IN ('reserved','sending');`
+      : `UPDATE print_jobs SET status='uncertain',leaseHash=NULL,leaseUntil=NULL,attemptId=NULL,
+          message='Backup restaurado: conferir comandas antes de reimprimir.'
+          WHERE status IN ('reserved','sending','pending','reprint_requested');
+        UPDATE print_attempts SET status='uncertain' WHERE status IN ('reserved','sending');`
+    db.exec(`BEGIN IMMEDIATE; ${revokeServer} ${clearGuests}
+      DELETE FROM sessions; UPDATE print_agents SET active=0; ${recoverPrinting} COMMIT;`)
   } finally {
     db.close()
   }

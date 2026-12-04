@@ -5,15 +5,16 @@ Cardápio digital, pedidos por QR, administração e integração Epson. A aplic
 | Componente | Função |
 | --- | --- |
 | Site estático | Mostra o catálogo publicado e consulta a API pela mesma origem. |
-| API central | Guarda os dados da loja, autentica clientes e equipe e controla qual servidor pode operar. Em produção usa Cloudflare Worker, D1 e R2. |
-| Servidor operacional | Processo Node com conexão de saída. Renova a reserva exclusiva e coordena a finalização programada dos pedidos. Roda no PC da loja ou em uma máquina remota. |
-| Agente Epson | Busca comandas na API com credencial própria. Atende a Epson USB no computador da loja mesmo com o servidor operacional remoto. |
+| API central | O Cloudflare Worker autentica, recebe pedidos, mantém os registros no D1 e executa a finalização programada. Fotos enviadas usam R2 Standard. |
+| Operação local | A edição Node e SQLite mantém o pareamento e a reserva para operar fora da implantação Cloudflare. |
+| Agente Epson | Busca comandas na API com credencial própria no computador que alcança a impressora. Pode ser desligado enquanto a loja segue recebendo pedidos. |
 
 ## Executar
 
-Na pasta `cardapio`, rode `npm ci` e `npm run build`. Para uma instalação local, rode `node server/cli.mjs first-access` e `npm start`. Abra `http://127.0.0.1:8787/admin` e faça o pareamento descrito no guia. Em produção, o endereço da autoridade é o do Worker da loja.
+Na pasta `cardapio`, rode `npm ci` e `npm run build`. Para uma instalação local, rode `node server/cli.mjs first-access` e `npm start`. Abra `http://127.0.0.1:8787/admin` e faça o pareamento descrito no guia. Na Cloudflare, o Worker opera diretamente e o agente Epson usa o endereço HTTPS da loja.
 
-- [Instalação, pareamento, migração, hospedagem e recuperação](cardapio/docs/release.md)
+- [Publicação na Cloudflare e importação pelo GitHub](CLOUDFLARE_DEPLOY.md)
+- [Instalação, pareamento local, migração e recuperação](cardapio/docs/release.md)
 - [Inventário e validação do release](cardapio/docs/auditoria-release.md)
 - [Manual de impressão Epson](cardapio/docs/impressao.md)
 - [Gerador de cardápio impresso](cardapio/docs/cardapio-impresso.md)

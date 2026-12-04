@@ -1,5 +1,7 @@
 # API de pedidos Creme & Mel
 
+O [guia Cloudflare](../../CLOUDFLARE_DEPLOY.md) documenta a implantação cloud-native, o D1, o R2 opcional e os limites do plano. O fluxo de pareamento deste manual atende a variante que usa reserva operacional.
+
 A ativação por instalação, o servidor operacional e o procedimento para migrar a loja existente estão no [guia de release](../docs/release.md).
 
 O mesmo manipulador Fetch atende o Node local e o Worker. O adaptador de desenvolvimento usa SQLite em arquivo, chaves estrangeiras e transações. O Worker usa D1 para os registros, R2 para os arquivos de imagem e Static Assets para a aplicação. O catálogo inicial contém 44 produtos em 11 categorias.

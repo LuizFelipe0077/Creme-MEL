@@ -78,14 +78,14 @@ export async function agentSecret(db, user, id, data) {
 export async function authenticateAgent(db, req) {
   const token = /^Bearer ([a-f0-9]{64})$/i.exec(req.headers.get('authorization') || '')?.[1]
   if (!token) fail(401, 'Agente não autenticado.', 'AUTH')
-  const a = await one(
-    db,
-    'SELECT id,name FROM print_agents WHERE hash=? AND active=1',
-    await digest(token),
-  )
+  const hash = await digest(token)
+  const a = await one(db, 'SELECT id,name FROM print_agents WHERE hash=? AND active=1', hash)
   if (!a) fail(401, 'Credencial de agente inválida.', 'AUTH')
-  return a
+  return { ...a, hash }
 }
+const agentGuard = (db, a) => guard(db,
+  'EXISTS(SELECT 1 FROM print_agents WHERE id=? AND hash=? AND active=1)', a.id, a.hash)
+
 export async function heartbeat(db, a, data) {
   const { state, details } = z.object({ state: name(80), details: clean(500).default('') }).parse(data)
   await run(
@@ -119,7 +119,8 @@ async function expire(db) {
   ])
 }
 const activeJob = `((j.orderId IS NULL AND j.createdAt>?) OR EXISTS(
-  SELECT 1 FROM orders WHERE id=j.orderId AND (createdAt>? OR status='em_preparacao')
+  SELECT 1 FROM orders WHERE id=j.orderId AND (createdAt>? OR status='em_preparacao'
+    OR j.status IN ('pending','reprint_requested','reserved','sending'))
 ))`
 
 export async function printStatus(db) {
@@ -195,7 +196,8 @@ export async function claim(db, a) {
     attempt = uid(),
     expires = Date.now() + 90000
   const cutoff = last24HoursStart()
-  const result = await db.batch([
+  const [, result] = await db.batch([
+    agentGuard(db, a),
     stmt(
       db,
       `UPDATE print_jobs SET status='reserved',agentId=?,leaseHash=?,leaseUntil=?,attemptId=?,updatedAt=?,
@@ -221,7 +223,7 @@ export async function claim(db, a) {
     ),
     stmt(db, 'UPDATE print_agents SET lastSeen=? WHERE id=?', time, a.id),
   ])
-  const job = result[0].results[0]
+  const job = result.results[0]
   if (!job) return { job: null }
   const sample = {
     id: job.id,
@@ -250,7 +252,7 @@ export async function claim(db, a) {
       attemptId: attempt,
       leaseToken: token,
       order: job.orderId
-        ? publicOrder(await getOrder(db, job.orderId))
+        ? publicOrder(await getOrder(db, job.orderId, { forPrint: true }))
         : job.kind === 'sample'
           ? sample
           : null,
@@ -285,17 +287,20 @@ export async function progress(db, a, id, action, input) {
       ? 'sending'
       : z.enum(['simulated', 'sent', 'confirmed', 'failed', 'uncertain']).parse(input.status)
   const message = clean(500).parse(input.message || '')
-  if (job.status === status) return { ok: true, status }
+  // Replaying a final acknowledgement is safe. A sending authorization must still be current.
+  if (action === 'result' && job.status === status) return { ok: true, status }
   if (job.leaseUntil <= Date.now()) {
     await expire(db)
     fail(409, 'Reserva expirada.', 'LEASE_LOST')
   }
+  if (job.status === status) return { ok: true, status }
   const legal =
     action === 'start'
       ? job.status === 'reserved'
       : job.status === 'sending' || (job.status === 'reserved' && status === 'failed')
   if (!legal) fail(409, 'Transição de impressão inválida.', 'LEASE_LOST')
   await db.batch([
+    agentGuard(db, a),
     guard(
       db,
       `EXISTS(SELECT 1 FROM print_jobs j WHERE j.id=? AND j.leaseHash=? AND j.status=? AND j.leaseUntil>?${visible})`,

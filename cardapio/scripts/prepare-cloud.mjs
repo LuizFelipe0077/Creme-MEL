@@ -19,7 +19,7 @@ export async function prepareCloud(source, target) {
   const backup = join(target, 'backup')
   const staging = join(target, 'staging')
   await exportBackup(source, backup)
-  await restoreBackup(backup, staging)
+  await restoreBackup(backup, staging, { migration: true })
   localEnv(staging).close()
   const db = new DatabaseSync(join(staging, 'store.sqlite'), { readOnly: true })
   const check = new DatabaseSync(':memory:')

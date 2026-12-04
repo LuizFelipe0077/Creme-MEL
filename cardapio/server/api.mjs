@@ -21,7 +21,7 @@ import {
 import { readCatalog, publicCatalog, saveProduct, moveProduct, saveCategory, categoryDeletion, deleteEntry } from './catalog.mjs'
 import { saveUser, listUsers, session, login, logout } from './auth.mjs'
 import { activeTable, saveTable, batchTables, rotateTable } from './tables.mjs'
-import { createOrder, getOrder, hydrate, listOrders, transition, publicOrder, ordersWithReads, tableOrderSummary } from './orders.mjs'
+import { createOrder, getOrder, hydrate, listOrders, transition, publicOrder, ordersWithReads, tableOrderSummary, finalizeDueOrders } from './orders.mjs'
 import {
   printer,
   savePrinter,
@@ -59,8 +59,13 @@ async function admin(env, req, parts, ip) {
     return json({ ok: true }, 200, { 'Set-Cookie': await logout(db, req) })
   if (user.role !== 'owner' && !(resource === 'orders' || (resource === 'printing' && method === 'GET')))
     fail(403, 'Seu perfil não tem permissão para esta operação.', 'FORBIDDEN')
-  if (resource === 'server') return manageServer(db, user, req, id)
-  if (method !== 'GET') {
+  const cloud = env.OPERATION_MODE === 'cloud'
+  if (resource === 'server') {
+    if (!cloud) return manageServer(db, user, req, id)
+    if (method === 'GET' && !id) return json({ mode: 'cloud' })
+    fail(404, 'O Worker opera diretamente nesta instalação.', 'NOT_FOUND')
+  }
+  if (method !== 'GET' && !cloud) {
     db = fencedDatabase(db, await requireLease(db))
     env = { ...env, DB: db }
   }
@@ -262,7 +267,9 @@ async function dispatch(req, env) {
       fail(403, 'Origem da solicitação inválida.', 'ORIGIN')
     const ip = env.CLIENT_IP || req.headers.get('CF-Connecting-IP') || 'unknown'
     if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.protocol !== 'https:') fail(403, 'HTTPS obrigatório.')
-    if (resource === 'operational' && method === 'POST' && !action) return await operate(env, req, id, ip)
+    const cloud = env.OPERATION_MODE === 'cloud'
+    if (resource === 'operational' && !cloud && method === 'POST' && !action)
+      return await operate(env, req, id, ip)
     if (method === 'GET' && resource === 'health')
       return json({ ok: true, service: 'creme-mel', version: 2 })
     if (method === 'GET' && resource === 'catalog') {
@@ -283,11 +290,12 @@ async function dispatch(req, env) {
     if (method === 'GET' && resource === 'tables' && id)
       return json({ table: await activeTable(db, id) })
     if (method === 'GET' && resource === 'ordering' && !id) {
+      if (cloud) return json({ mode: 'cloud', active: true, ...orderingStatus(await settings(db)) })
       const lease = await currentLease(db)
       if (!lease) return json({ active: false, enabled: false, notice: offlineNotice, refreshInMs: null })
       return json({ active: true, ...orderingStatus(await settings(db)), leaseRemainingMs: Math.max(0, lease.expires - Date.now()) })
     }
-    if (resource === 'guest-session' || resource === 'me' || resource === 'track') await requireLease(db)
+    if (!cloud && ['guest-session', 'me', 'track'].includes(resource)) await requireLease(db)
     if (method === 'POST' && resource === 'guest-session' && !id) return await startGuest(db, req, ip)
     if (resource === 'me' && id === 'order-updates' && !action) {
       if (method === 'GET') return await orderUpdates(db, req)
@@ -309,7 +317,7 @@ async function dispatch(req, env) {
     }
     if (method === 'POST' && resource === 'orders' && !id) {
       const { token, session: guest } = await readGuest(db, req)
-      const result = await createOrder(db, await body(req), ip, guest)
+      const result = await createOrder(db, await body(req), ip, guest, { cloud })
       const refreshed = required(
         await one(
           db,
@@ -324,9 +332,9 @@ async function dispatch(req, env) {
     if (resource === 'agent' && method === 'POST') {
       const a = await authenticateAgent(db, req)
       if (id === 'heartbeat') return json(await heartbeat(db, a, await body(req)))
-      if (id === 'claim') return json(await claim(fencedDatabase(db, await requireLease(db)), a))
+      if (id === 'claim') return json(await claim(db, a))
       if (id === 'jobs' && action && ['start', 'result'].includes(extra))
-        return json(await progress(extra === 'start' ? fencedDatabase(db, await requireLease(db)) : db, a, action, extra, await body(req)))
+        return json(await progress(db, a, action, extra, await body(req)))
     }
     fail(404, 'Recurso não encontrado.', 'NOT_FOUND')
   } catch (e) {
@@ -381,5 +389,6 @@ export default {
   fetch: handle,
   async scheduled(_event, env) {
     await maintainOperationalData(env.DB)
+    if (env.OPERATION_MODE === 'cloud') await finalizeDueOrders(env.DB)
   },
 }

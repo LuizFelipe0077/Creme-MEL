@@ -148,7 +148,8 @@ function Shell() {
     allowed = pages.filter((p) => !p.owner || admin),
     active = allowed.find((p) => p.id === page)
   const connection = useQuery({ queryKey: ['operational-status'], enabled: !!user,
-    queryFn: () => fetchMenu<{ active: boolean }>('/api/ordering'), refetchInterval: 8000 })
+    queryFn: () => fetchMenu<{ active: boolean; mode?: 'cloud' }>('/api/ordering'),
+    refetchInterval: q => q.state.data?.mode === 'cloud' && !q.state.error ? 60000 : 8000 })
   const [ordersVisit, setOrdersVisit] = useState(0)
   const notify = useCallback((s: string) => setNotice(s), [])
   const sessionExpired = useCallback(() => {

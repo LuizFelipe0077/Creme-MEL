@@ -10,7 +10,12 @@ const labels = {
   revoke: 'Revogar servidor',
 }
 export function ServerControl() {
-  const status = useResource<{ instance: string | null; generation: number; state: string }>('server', {
+  const status = useResource<{
+    instance: string | null
+    generation: number
+    state: string
+    mode?: 'cloud'
+  }>('server', {
     poll: 8000,
   })
   const [command, setCommand] = useState<Command | null>(null)
@@ -20,6 +25,7 @@ export function ServerControl() {
   const issued = useQuery<{ code: string; expires: number }>({ queryKey: key, enabled: false })
   const code = issued.data && issued.data.expires > Date.now() ? issued.data.code : ''
   const action = useAction()
+  if (status.data?.mode === 'cloud') return null
   return (
     <section className="adm-panel adm-pad">
       <h2>Servidor operacional</h2>

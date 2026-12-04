@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,11 +30,22 @@ const schema = z.object({
   instance: z.string().uuid(),
   credential: z.string().regex(/^[0-9a-f]{64}$/),
 })
+const pending = path + '.pairing'
 async function identity(pairing) {
-  if (pairing)
-    return { origin: origin.origin, instance: randomUUID(), credential: randomBytes(32).toString('hex') }
+  const filename = pairing ? pending : path
+  if (pairing) {
+    const candidate = {
+      origin: origin.origin,
+      instance: randomUUID(),
+      credential: randomBytes(32).toString('hex'),
+    }
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+    await writeFile(filename, JSON.stringify(candidate), { flag: 'wx', mode: 0o600 }).catch((error) => {
+      if (error.code !== 'EEXIST') throw error
+    })
+  }
   try {
-    return schema.parse(JSON.parse(await readFile(path, 'utf8')))
+    return schema.parse(JSON.parse(await readFile(filename, 'utf8')))
   } catch {
     throw Error('Identidade indisponível. Confira a origem, o arquivo e o pareamento.')
   }
@@ -62,20 +73,17 @@ async function run() {
   }
   if (pairing) {
     const code = process.env.CREME_PAIR_CODE
-    if (!/^[a-f0-9]{64}$/.test(code || ''))
-      throw Error('Informe o código temporário em CREME_PAIR_CODE.')
     delete process.env.CREME_PAIR_CODE
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    const pending = path + '.' + randomUUID() + '.tmp'
-    await writeFile(pending, JSON.stringify(machine), { flag: 'wx', mode: 0o600 })
     try {
+      // A valid identity proves an earlier pairing completed even if its response was lost.
+      await post('health')
+    } catch (error) {
+      if (error.status !== 401) throw error
+      if (!/^[a-f0-9]{64}$/.test(code || ''))
+        throw Error('Informe o código temporário em CREME_PAIR_CODE.')
       await post('pair', { credential: machine.credential }, code)
-      await rename(pending, path)
-    } finally {
-      await unlink(pending).catch((error) => {
-        if (error.code !== 'ENOENT') throw error
-      })
     }
+    await rename(pending, path)
     log('PAIRED')
     return
   }

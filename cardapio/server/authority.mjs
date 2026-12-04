@@ -154,12 +154,15 @@ export async function operate(env, req, action, ip) {
   if (action === 'acquire') {
     row = await one(
       db,
-      `UPDATE operational_authority SET holder=?, expires=${clock}+?, generation=generation+1, state='ACTIVE'
-      WHERE instance=? AND credential=? AND (holder IS NULL OR expires<=${clock}) RETURNING generation`,
+      `UPDATE operational_authority SET holder=?, expires=${clock}+?, state='ACTIVE',
+      generation=generation+CASE WHEN holder=? AND expires>${clock} THEN 0 ELSE 1 END
+      WHERE instance=? AND credential=? AND (holder=? OR holder IS NULL OR expires<=${clock}) RETURNING generation`,
       holder,
       duration,
+      holder,
       instance,
       hash,
+      holder,
     )
   } else if (['heartbeat', 'release'].includes(action) && generation) {
     const update =

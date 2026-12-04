@@ -152,8 +152,10 @@ export async function hydrate(db, rows) {
   for (const j of results[3].results) byOrder.get(j.orderId).printStatus = j.status
   return orders
 }
-export async function getOrder(db, id) {
-  const o = required(await one(db, ordersWithReads + ' WHERE o.id=? AND (o.createdAt>? OR o.status=\'em_preparacao\')', id, last24HoursStart()))
+export async function getOrder(db, id, { forPrint = false } = {}) {
+  const window = forPrint ? '' : " AND (o.createdAt>? OR o.status='em_preparacao')"
+  const o = required(await one(db, ordersWithReads + ' WHERE o.id=?' + window, id,
+    ...(forPrint ? [] : [last24HoursStart()])))
   return (await hydrate(db, [o]))[0]
 }
 export const publicOrder = (o) => {
@@ -182,8 +184,8 @@ function assertOrdering(config, time) {
     )
   return state
 }
-export async function createOrder(db, input, ip, guest) {
-  const generation = await requireLease(db)
+export async function createOrder(db, input, ip, guest, { cloud = false } = {}) {
+  const generation = cloud ? null : await requireLease(db)
   const data = orderSchema.parse(input),
     table = await activeTable(db, data.tableToken)
   const hash = await digest(JSON.stringify(sortedKeys(data))),
@@ -314,11 +316,11 @@ export async function createOrder(db, input, ip, guest) {
     ),
   ]
   try {
-    await db.batch([leaseGuard(db, generation), ...q])
+    await db.batch(cloud ? q : [leaseGuard(db, generation), ...q])
   } catch (e) {
     const dupe = await find()
     if (dupe) return replay(db, dupe, hash, guest)
-    if (await requireLease(db) !== generation) fail(409, 'A autorização do servidor mudou.', 'LEASE_LOST')
+    if (!cloud && await requireLease(db) !== generation) fail(409, 'A autorização do servidor mudou.', 'LEASE_LOST')
     await checkRetired()
     assertOrdering(await settings(db))
     throw e
