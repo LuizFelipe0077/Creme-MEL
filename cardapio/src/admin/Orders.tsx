@@ -363,8 +363,10 @@ const legacyChoiceLabels = new Map([
 
 function OrderCardItem({ item }: { item: Item }) {
   const { flavor, ...groups } = item.choices
+  const category = item.categoryName?.trim()
   return (
     <li className="adm-order-item">
+      {category && <p className="adm-order-item-category">{category}</p>}
       <p className="adm-order-item-name"><strong>{item.quantity}×</strong> {item.name}</p>
       {(item.variant || !!flavor?.length) && (
         <p className="adm-order-item-variant">

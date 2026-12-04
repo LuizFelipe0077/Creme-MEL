@@ -64,6 +64,7 @@ export interface Item {
   choices: Record<string, string[]>
   note: string
   category: string
+  categoryName?: string
 }
 export interface AdminOrder {
   sequence: number

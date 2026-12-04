@@ -763,6 +763,14 @@
 .adm-order-item { padding: 10px 0; font-size: 0.86rem; }
 .adm-order-item + .adm-order-item { border-top: 1px solid var(--adm-line); }
 .adm-order-item p + p { margin-top: 4px; }
+.adm-order-item-category {
+  color: var(--adm-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+.adm-order-item-category + .adm-order-item-name { margin-top: 1px; }
 .adm-order-item-name { font-weight: 650; }
 .adm-order-item-variant, .adm-order-description { color: var(--adm-muted); }
 .adm-order-note {

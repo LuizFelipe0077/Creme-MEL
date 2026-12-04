@@ -189,7 +189,20 @@ test('banco real, contratos públicos, permissões, idempotência e impressão',
     order = responses[0].data.order
     track = responses[0].data.trackingToken
     assert.equal(order.total, 2750)
-    assert.equal((await get('admin/orders')).data.orders.length, 1)
+    const { orders } = (await get('admin/orders')).data
+    assert.equal(orders.length, 1)
+    const [item] = orders[0].items
+    const category = await one(env.DB, 'SELECT name FROM categories WHERE id=?', item.category)
+    assert.equal(item.categoryName, category.name)
+    try {
+      await run(env.DB, "UPDATE order_items SET categoryName='' WHERE id=?", item.id)
+      assert.equal((await get('admin/orders')).data.orders[0].items[0].categoryName, category.name)
+      assert.equal((await one(env.DB, 'SELECT categoryName FROM order_items WHERE id=?', item.id)).categoryName, '')
+      await run(env.DB, "UPDATE order_items SET category='categoria-removida' WHERE id=?", item.id)
+      assert.equal((await get('admin/orders')).data.orders[0].items[0].categoryName, '')
+    } finally {
+      await run(env.DB, 'UPDATE order_items SET category=?,categoryName=? WHERE id=?', item.category, item.categoryName, item.id)
+    }
     assert.equal((await get('admin/printing')).data.jobs.length, 1)
     assert.equal(
       (await post('orders', { ...basket(), note: 'diferente' })).data.code,

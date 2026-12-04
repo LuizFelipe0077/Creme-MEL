@@ -746,9 +746,13 @@ test('card mostra todo o pedido e preserva as personalizações registradas', as
   expect(created.ok()).toBe(true)
   const { product } = await created.json()
   const { table } = await (await page.request.post('/api/admin/tables', { data: { number: 830 } })).json()
-  const { products } = await (await page.request.get('/api/catalog')).json()
-  const base = products.filter((p: { id: string; available: boolean; groups: { min: number }[] }) =>
-    p.id !== product.id && p.available && p.groups.every(g => !g.min)).slice(0, 4)
+  const { products, categories } = await (await page.request.get('/api/catalog')).json()
+  const available = products.filter((p: { id: string; available: boolean; groups: { min: number }[] }) =>
+    p.id !== product.id && p.available && p.groups.every(g => !g.min))
+  const different = available.find((p: { category: string }) => p.category !== 'copos')
+  expect(different).toBeDefined()
+  const base = [different, ...available.filter((p: { id: string }) => p.id !== different.id).slice(0, 3)]
+  const categoryName = (id: string) => categories.find((c: { id: string }) => c.id === id).name
   expect(base).toHaveLength(4)
   const baseLines = base.map((p: { id: string; variants: { label: string; cents: number }[] }) => ({
     productId: p.id, variant: p.variants[0].label, expectedUnitCents: p.variants[0].cents, quantity: 1,
@@ -761,7 +765,9 @@ test('card mostra todo o pedido e preserva as personalizações registradas', as
       idempotencyKey: randomUUID(), tableToken: table.token, lines, note,
     } })
     // Keep a short card on either side of the detailed order for responsive row comparisons.
-    expect((await submit([baseLines[0]])).ok()).toBe(true)
+    const single = await submit([baseLines[0]])
+    expect(single.ok()).toBe(true)
+    const { order: singleOrder } = await single.json()
     const response = await submit([{
       productId: product.id, quantity: 2, variant: '500 ml', expectedUnitCents: 2200,
       choices: { flavor: ['Chocolate'], extras }, note: 'Sem banana. Enviar dois copos.',
@@ -771,7 +777,7 @@ test('card mostra todo o pedido e preserva as personalizações registradas', as
     expect((await submit([baseLines[1]])).ok()).toBe(true)
     expect((await submit([baseLines[2]])).ok()).toBe(true)
     const modified = await page.request.patch('/api/admin/products/' + product.id, { data: {
-      name: 'Cadastro atualizado', description: 'Descrição depois da compra',
+      name: 'Cadastro atualizado', category: different.category, description: 'Descrição depois da compra',
       groups: [groups[0], { ...groups[1], label: 'Complementos novos', max: 1, options: [{ name: 'Canela', cents: 0 }] }],
     } })
     expect(modified.ok()).toBe(true)
@@ -781,13 +787,20 @@ test('card mostra todo o pedido e preserva as personalizações registradas', as
     await expect(card.locator('.adm-between').first()).toContainText('#' + String(order.number).padStart(2, '0'))
     const items = card.locator('.adm-order-item')
     await expect(items).toHaveCount(5)
+    const categoryLabel = '.adm-order-item-category'
+    await expect(items.first().locator(categoryLabel + ' + .adm-order-item-name')).toHaveCount(1)
+    await expect(items.first().locator(categoryLabel)).toHaveText(categoryName('copos'))
+    const short = page.locator('.adm-order').filter({ has: page.getByText('#' + String(singleOrder.number).padStart(2, '0'), { exact: true }) })
+    await expect(short.locator(categoryLabel)).toHaveText(categoryName(different.category))
     await expect(items.first()).toContainText('2× Açaí de produção')
     await expect(items.first()).toContainText('500 ml · Sabor Chocolate')
     await expect(items.first()).toContainText('Adicionais ' + extras.join(', '))
     await expect(items.first()).toContainText('Sem banana. Enviar dois copos.')
     await expect(items.first()).toContainText(description)
-    for (let i = 0; i < base.length; i++)
+    for (let i = 0; i < base.length; i++) {
       await expect(items.nth(i + 1)).toContainText(base[i].name)
+      await expect(items.nth(i + 1).locator(categoryLabel)).toHaveText(categoryName(base[i].category))
+    }
     await expect(card).toContainText('Identificar as porções.')
     await expect(card).not.toContainText(/Cadastro atualizado|Complementos novos|Descrição depois da compra/)
     await expect(page.getByRole('dialog')).toHaveCount(0)

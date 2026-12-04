@@ -89,13 +89,19 @@ export function priceLine(catalog, line) {
     options,
   }
 }
-export async function hydrate(db, rows) {
+export async function hydrate(db, rows, { categoryFallback = false } = {}) {
   if (!rows.length) return []
   const ids = JSON.stringify(rows.map((o) => o.id))
   const results = await db.batch([
     stmt(
       db,
-      'SELECT * FROM order_items WHERE orderId IN (SELECT value FROM json_each(?)) ORDER BY position',
+      categoryFallback
+        ? `SELECT i.*, c.name AS fallbackCategoryName FROM order_items i
+           JOIN orders o ON o.id=i.orderId
+           LEFT JOIN products p ON p.id=i.productId AND trim(i.category)='' AND p.updatedAt<=o.createdAt
+           LEFT JOIN categories c ON trim(i.categoryName)='' AND c.id=coalesce(nullif(trim(i.category),''),p.category)
+           WHERE i.orderId IN (SELECT value FROM json_each(?)) ORDER BY i.position`
+        : 'SELECT * FROM order_items WHERE orderId IN (SELECT value FROM json_each(?)) ORDER BY position',
       ids,
     ),
     stmt(
@@ -136,7 +142,9 @@ export async function hydrate(db, rows) {
     byOrder = new Map(orders.map((o) => [o.id, o])),
     byItem = new Map()
   for (const row of results[0].results) {
-    const i = { ...row, choices: Object.create(null), choiceLabels: Object.create(null) }
+    const { fallbackCategoryName, ...item } = row
+    if (fallbackCategoryName) item.categoryName = fallbackCategoryName
+    const i = { ...item, choices: Object.create(null), choiceLabels: Object.create(null) }
     byOrder.get(row.orderId).items.push(i)
     byItem.set(i.id, i)
   }
@@ -431,5 +439,5 @@ export async function listOrders(db, params) {
     ordersWithReads + ' WHERE ' + where.join(' AND ') + ' ORDER BY o.number DESC LIMIT 100',
     ...values,
   )
-  return { orders: await hydrate(db, rows) }
+  return { orders: await hydrate(db, rows, { categoryFallback: true }) }
 }
