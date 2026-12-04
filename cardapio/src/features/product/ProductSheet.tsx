@@ -63,7 +63,7 @@ export default function ProductSheet({
   }
   const text = description(product)
   return (
-    <Dialog onClose={onClose}>
+    <Dialog onClose={onClose} focusCloseOnOpen>
       <form
         ref={form}
         className="product-form"

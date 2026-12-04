@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { devices, expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
 async function openTable(page: Page, number: number) {
@@ -19,7 +19,16 @@ test.beforeEach(async ({ page }) => {
 test('busca, opções, edição e revisão pública preservam os valores do catálogo', async ({ page }) => {
   await openTable(page, 811)
   await page.getByRole('searchbox').fill('acai tropical')
-  await page.getByRole('button', { name: 'Personalizar Açaí Tropical' }).click()
+  const opener = page.getByRole('button', { name: 'Personalizar Açaí Tropical' })
+  await opener.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Açaí Tropical' })
+  await expect(dialog.getByRole('button', { name: 'Fechar' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dialog.locator(':focus')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(opener).toBeFocused()
+  await page.keyboard.press('Enter')
   await page.getByRole('radio', { name: /400 ml/ }).check()
   await page.getByRole('checkbox', { name: /Granola/ }).check()
   await page.getByRole('button', { name: 'Aumentar quantidade' }).click()
@@ -87,6 +96,36 @@ test('opções móveis e carrinho respeitam o limite de acompanhamentos', async 
   await expect(page.getByText('Seu carrinho está vazio')).toBeVisible()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Explorar cardápio' })).toBeFocused()
 })
+for (const [device, tableNumber] of [['Pixel 7', 813], ['iPhone 13', 814]] as const) {
+  test.describe(device, () => {
+    const { defaultBrowserType: _engine, ...profile } = devices[device]
+    test.use(profile)
+    test('abre o produto no topo e só foca Observações por toque explícito', async ({ page }) => {
+      await openTable(page, tableNumber)
+      await page.getByRole('group', { name: 'Selecionar categoria' })
+        .getByRole('button', { name: 'Cremes e Iogurtes', exact: true }).tap()
+      await page.getByRole('button', { name: 'Personalizar Creme de Açaí' }).tap()
+      const dialog = page.getByRole('dialog', { name: 'Creme de Açaí' })
+      const note = dialog.getByLabel('Observações')
+      await expect(dialog.getByRole('button', { name: 'Fechar' })).toBeFocused()
+      await expect.poll(() => dialog.locator('.dialog-scroll').evaluate(el => el.scrollTop)).toBe(0)
+      await expect(note).not.toBeFocused()
+      await note.tap()
+      await expect(note).toBeFocused()
+      await note.fill('Sem paçoca')
+      await dialog.getByRole('button', { name: /Adicionar ao carrinho/ }).tap()
+      await page.getByRole('button', { name: /Ver carrinho · 1 item/ }).tap()
+      await expect(page.getByText('Observação · Sem paçoca')).toBeVisible()
+      await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).tap()
+      await page.getByRole('button', { name: 'Personalizar Iogurte Natural' }).tap()
+      const next = page.getByRole('dialog', { name: 'Iogurte Natural' })
+      await expect(next.getByRole('button', { name: 'Fechar' })).toBeFocused()
+      await next.getByRole('radio', { name: /400 ml/ }).check()
+      await next.getByRole('checkbox', { name: 'Morango', exact: true }).check()
+      await expect(next.getByLabel('Observações')).not.toBeFocused()
+    })
+  })
+}
 test('acessibilidade nas duas vistas e na personalização', async ({ page }) => {
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
