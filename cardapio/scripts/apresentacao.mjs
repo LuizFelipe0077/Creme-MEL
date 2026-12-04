@@ -35,6 +35,6 @@ const presentation = html.source
   )
   .replace(/<link\b[^>]*rel="stylesheet"[^>]*>/, () => '<style>' + css.source + '</style>')
   .replace('href="/images/favicon.png"', () => 'href="' + media['favicon.png'] + '"')
-  .replace('content="/images/hero.webp"', () => 'content="' + media['hero.webp'] + '"')
+  .replace('content="/images/logo.webp"', () => 'content="' + media['logo.webp'] + '"')
 await writeFile('dist/Creme-e-Mel.html', presentation)
 console.log('Apresentação offline disponível em dist/Creme-e-Mel.html.')
