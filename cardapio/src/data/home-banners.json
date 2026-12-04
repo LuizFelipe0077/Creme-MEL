@@ -1,0 +1,52 @@
+[
+  {
+    "id": "home-kitkat",
+    "name": "KitKat com Ovomaltine",
+    "title": "KitKat com Ovomaltine",
+    "description": "Cremosidade, crocância e muito sabor.",
+    "button": "Pedir agora",
+    "eyebrow": "Copos especiais",
+    "image": "/images/campaign-wide.webp",
+    "mobileImage": "/images/campaign-kitkat.webp",
+    "productId": "kitkat-com-ovomaltine",
+    "active": true,
+    "positionX": 100,
+    "positionY": 100,
+    "fit": "contain",
+    "layout": "editorial",
+    "desktopTitle": "Sorvetes, açaís e sobremesas especiais.",
+    "desktopDescription": "Escolha seu sabor favorito e peça agora!"
+  },
+  {
+    "id": "home-ouro",
+    "name": "Ouro Branco com Ovomaltine",
+    "title": "Ouro Branco com Ovomaltine",
+    "description": "Bombom e crocância a cada colherada.",
+    "button": "Pedir agora",
+    "eyebrow": "Copos especiais",
+    "image": "/images/studio-ouro.webp",
+    "mobileImage": "/images/studio-ouro-mobile.webp",
+    "productId": "ouro-branco-com-ovomaltine",
+    "active": true,
+    "positionX": 50,
+    "positionY": 50,
+    "fit": "contain",
+    "layout": "inset"
+  },
+  {
+    "id": "home-cafe",
+    "name": "Cappuccino gelado",
+    "title": "Cappuccino gelado",
+    "description": "Uma pausa gelada no seu sabor favorito.",
+    "button": "Pedir agora",
+    "eyebrow": "Cafés gelados",
+    "image": "/images/studio-cafe.webp",
+    "mobileImage": "",
+    "productId": "cappuccino-gelado-ice-coffee",
+    "active": true,
+    "positionX": 50,
+    "positionY": 50,
+    "fit": "contain",
+    "layout": "inset"
+  }
+]

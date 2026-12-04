@@ -1,0 +1,21 @@
+.print-menu-viewer { min-width: 0; }
+.print-menu-proof-controls, .print-menu-proof-controls > div {
+  display: flex; align-items: center; gap: .4rem;
+}
+.print-menu-proof-controls { flex-wrap: wrap; justify-content: space-between; padding: .6rem 0; color: #5b3f55; }
+.print-menu-proof-controls span { font-size: .85rem; font-variant-numeric: tabular-nums; }
+.print-menu-proof-controls button {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; min-width: 36px; padding: .25rem .55rem;
+  border-radius: .5rem; border: 1px solid #d9c6d2; color: #62204d; background: #fffcfa; font-size: .82rem;
+}
+.print-menu-proof-controls button[aria-pressed="true"] { background: #712b59; color: white; }
+.print-menu-proof-controls button:disabled { opacity: .45; }
+.print-menu-proof-controls button:focus-visible, .print-menu-proof-surface:focus-visible { outline: 2px solid #9c671c; outline-offset: 2px; }
+.print-menu-proof-surface { box-sizing: border-box; overflow: auto; background: #e9e5e2; border-radius: .7rem; padding: clamp(.45rem, 2vw, 1.4rem); max-height: 78vh; }
+.print-menu-proof-row { display: flex; gap: .6rem; align-items: flex-start; margin-inline: auto; }
+.print-menu-proof-row .print-menu-proof {
+  display: block; flex: 1 1 0; min-width: 0; width: 100%; height: auto; background: #fff;
+  box-shadow: 0 1px 5px #3b242c30;
+}
+.print-menu-proof text { letter-spacing: normal; word-spacing: normal; text-transform: none; }

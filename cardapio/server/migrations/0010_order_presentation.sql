@@ -1,0 +1,2 @@
+ALTER TABLE order_items ADD COLUMN description TEXT NOT NULL DEFAULT '';
+ALTER TABLE order_options ADD COLUMN groupLabel TEXT NOT NULL DEFAULT '';

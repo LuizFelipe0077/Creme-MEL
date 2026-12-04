@@ -1,0 +1,2 @@
+export const ADMIN_ORDER_REFRESH_MS = 4_000
+export const CUSTOMER_ORDER_REFRESH_MS = 10_000

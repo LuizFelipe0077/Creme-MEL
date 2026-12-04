@@ -1,0 +1,10 @@
+{
+  "manual": {
+    "title": "Atendimento diretamente na mesa",
+    "message": "Nosso cardápio está disponível para consulta. Para fazer seu pedido, chame um atendente."
+  },
+  "scheduled": {
+    "title": "Estamos fora do horário de atendimento",
+    "message": "O cardápio continua disponível para você conhecer nossos produtos. Os pedidos poderão ser realizados durante nosso horário de funcionamento."
+  }
+}
