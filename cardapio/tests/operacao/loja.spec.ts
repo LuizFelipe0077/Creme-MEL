@@ -842,3 +842,25 @@ test('card mostra todo o pedido e preserva as personalizações registradas', as
     await shopper.close()
   }
 })
+
+test('a auditoria deixa de exibir um registro vencido mesmo com a resposta anterior em cache', async ({ page }) => {
+  await signIn(page)
+  let requests = 0
+  await page.route('**/api/admin/audit', async route => {
+    requests++
+    await route.fulfill({
+      json: { logs: requests === 1 ? [{
+        id: 1, actor: 'qa', target: 'evento-a-expirar', action: 'product.update',
+        createdAt: '2026-12-04T08:00:00.000Z', expiresInMs: 1800,
+      }] : [] },
+    })
+  })
+  await page.goto('/admin/configuracoes')
+  await page.getByRole('button', { name: 'Segurança', exact: true }).click()
+  await expect(page.getByText('qa · evento-a-expirar')).toBeVisible()
+  await expect(page.getByText('Nenhuma atividade registrada nas últimas 24 horas.')).toBeVisible()
+  await page.getByRole('button', { name: 'Geral', exact: true }).click()
+  await page.getByRole('button', { name: 'Segurança', exact: true }).click()
+  await expect(page.getByText('qa · evento-a-expirar')).toHaveCount(0)
+  expect(requests).toBeGreaterThanOrEqual(2)
+})

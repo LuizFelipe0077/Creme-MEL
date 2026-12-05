@@ -118,10 +118,10 @@ async function expire(db) {
     ),
   ])
 }
-const activeJob = `((j.orderId IS NULL AND j.createdAt>?) OR EXISTS(
-  SELECT 1 FROM orders WHERE id=j.orderId AND (createdAt>? OR status='em_preparacao'
-    OR j.status IN ('pending','reprint_requested','reserved','sending'))
-))`
+const activeJob = `(j.status IN ('pending','reprint_requested','reserved','sending','uncertain')
+  OR (j.orderId IS NULL AND j.createdAt>?) OR EXISTS(
+    SELECT 1 FROM orders WHERE id=j.orderId AND (createdAt>? OR status='em_preparacao')
+  ))`
 
 export async function printStatus(db) {
   await expire(db)

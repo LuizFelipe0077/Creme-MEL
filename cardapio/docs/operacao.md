@@ -51,7 +51,7 @@ Se o preço mudar, o servidor pede revisão do carrinho. Para suspender novos pe
 
 ## Acompanhar
 
-A **Visão geral** mostra o dia civil de São Paulo. **Valor registrado** soma os pedidos finalizados e **Valor dos cancelados** soma os pedidos cancelados. Pedidos cancelados entram na contagem de pedidos recebidos e no contador de cancelamentos. As unidades e o ranking consideram os pedidos em preparação e finalizados. **Nesta semana** conta os pedidos recebidos de segunda-feira até hoje.
+A **Visão geral** mostra o dia civil de São Paulo. **Valor registrado** soma os pedidos finalizados e **Valor dos cancelados** soma os pedidos cancelados. Pedidos cancelados entram na contagem de pedidos recebidos e no contador de cancelamentos. As unidades e o ranking consideram os pedidos em preparação e finalizados. **Últimas 24 horas** conta os pedidos recebidos na janela móvel. O painel atual oferece o indicador do dia civil e o da janela móvel. Consulte o relatório de retenção para o histórico persistido.
 
 A central **Pedidos** abre em **Em preparação**. O histórico do cliente segue a janela de 24 horas e a validade da sessão. A central da equipe e a fila de impressão incluem também pedidos ainda em preparação. Trabalhos de impressão sem pedido, como testes, expiram 24 horas após a própria criação. O painel calcula a janela no servidor e exibe os horários de São Paulo.
 

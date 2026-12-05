@@ -233,12 +233,24 @@ async function admin(env, req, parts, ip) {
   }
   if (resource === 'dashboard' && method === 'GET' && !id)
     return json({ dashboard: await dashboard(db) })
-  if (resource === 'audit' && method === 'GET')
-    return json({ logs: await all(db, `SELECT a.* FROM audit_logs a WHERE CASE
-      WHEN a.action GLOB 'order.*' THEN EXISTS(SELECT 1 FROM orders WHERE id=a.target AND createdAt>?)
-      WHEN a.action GLOB 'print.*' THEN EXISTS(SELECT 1 FROM print_jobs j LEFT JOIN orders o ON o.id=j.orderId
-        WHERE j.id=a.target AND j.createdAt>? AND (j.orderId IS NULL OR o.createdAt>?))
-      ELSE 1 END ORDER BY a.id DESC LIMIT 250`, ...Array(3).fill(last24HoursStart())) })
+  if (resource === 'audit' && method === 'GET') {
+    const time = Date.now()
+    const cutoff = last24HoursStart(time)
+    const rows = await all(db, `SELECT a.*,
+      min(a.createdAt, coalesce(o.createdAt,a.createdAt), coalesce(j.createdAt,a.createdAt)) AS visibleSince
+      FROM audit_logs a
+      LEFT JOIN print_jobs j ON a.action GLOB 'print.*' AND j.id=a.target
+      LEFT JOIN orders o ON o.id=CASE WHEN a.action GLOB 'order.*' THEN a.target ELSE j.orderId END
+      WHERE a.createdAt>? AND a.createdAt<=? AND CASE
+        WHEN a.action GLOB 'order.*' THEN o.createdAt>?
+        WHEN a.action GLOB 'print.*' THEN j.createdAt>? AND (j.orderId IS NULL OR o.createdAt>?)
+        ELSE 1 END
+      ORDER BY a.id DESC LIMIT 250`, cutoff, new Date(time).toISOString(), cutoff, cutoff, cutoff)
+    return json({ logs: rows.map(({ visibleSince, ...row }) => ({
+      ...row,
+      expiresInMs: Date.parse(visibleSince) - Date.parse(cutoff),
+    })) })
+  }
   if (resource === 'export' && method === 'GET' && ['tables', 'products'].includes(id)) {
     const rows =
       id === 'tables'

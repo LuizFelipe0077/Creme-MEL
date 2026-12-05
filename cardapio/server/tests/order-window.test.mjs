@@ -112,8 +112,8 @@ test('janela móvel preserva pedidos abertos e arquiva os resolvidos sem reinici
   assert.deepEqual((await history()).map(o => o.id), [fresh.id])
   assert.equal((await call('POST', 'orders', firstPayload, { cookie: guest })).body.code, 'IDEMPOTENCY_CONFLICT')
   const printing = await get('admin/printing')
-  assert.deepEqual(printing.jobs.map(job => job.orderId), [waitingPrint.id, fresh.id, preparing.id])
-  assert.equal(printing.pendingCount, 3)
+  assert.deepEqual(printing.jobs.map(job => job.orderId ?? '').sort(), ['', fresh.id, preparing.id, waitingPrint.id, waitingPrint.id].sort())
+  assert.equal(printing.pendingCount, 4)
   assert.equal(printing.lastPrinted, null)
   assert.equal(printing.attempts[0].jobId, oldJob.id)
   const claimed = await handle(new Request('https://loja.example/api/agent/claim', {
@@ -121,8 +121,12 @@ test('janela móvel preserva pedidos abertos e arquiva os resolvidos sem reinici
   }), env)
   assert.equal((await claimed.json()).job.orderId, preparing.id)
 
+  const expiredSessions = () => one(env.DB, 'SELECT count(*) AS n FROM sessions WHERE expires<=?', Date.now())
+  assert.ok((await expiredSessions()).n > 0)
   await worker.scheduled({}, env)
   await worker.scheduled({}, env)
+  assert.equal((await expiredSessions()).n, 0)
+  assert.equal((await call('GET', 'admin/me')).status, 200)
   assert.equal((await one(env.DB, 'SELECT count(*) AS n FROM orders')).n, 4)
   assert.equal((await one(env.DB, 'SELECT count(*) AS n FROM orders WHERE labelReserved=0')).n, 1)
   assert.equal((await one(env.DB, 'SELECT count(*) AS n FROM print_jobs')).n, 6)
@@ -139,4 +143,48 @@ test('janela móvel preserva pedidos abertos e arquiva os resolvidos sem reinici
   assert.equal((await overview()).summary.orders, 0)
   assert.equal((await putOrder()).number, 5)
   assert.equal((await overview()).last24Hours, 1)
+})
+test('auditoria aplica o mesmo limite UTC a ações de todas as categorias', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'creme-audit-test-'))
+  const env = localEnv(dir)
+  t.after(async () => { env.close(); await rm(dir, { recursive: true, force: true }) })
+  const now = Date.parse('2030-06-05T11:00:00Z')
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const password = crypto.randomUUID()
+  await saveUser(env.DB, 'qa', null, { username: 'owner', password, role: 'owner' })
+  const login = await handle(new Request('https://loja.example/api/admin/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'owner', password }),
+  }), env)
+  assert.equal(login.status, 200)
+  const cookie = login.headers.get('set-cookie').split(';')[0]
+  await run(env.DB, "INSERT INTO dining_tables VALUES ('audit-table',1,'Mesa','','active','test-token',?)", new Date(now).toISOString())
+  for (const minutes of [2, 300, 1380, 1440, 1500, 10080, -120]) {
+    const time = new Date(now - minutes * 60000).toISOString()
+    const order = 'audit-order-' + minutes, job = 'audit-job-' + minutes
+    await run(env.DB, `INSERT INTO orders(id,tableId,tableNumber,tableName,createdAt,status,total,note,requestKey,requestHash,trackingToken)
+      VALUES(?,'audit-table',1,'Mesa',?,'finalizado',0,'',?,'hash',?)`, order, time, order, order)
+    await run(env.DB, `INSERT INTO print_jobs(id,orderId,printerId,kind,createdAt,updatedAt,status)
+      VALUES(?,?,'production','test',?,?,'simulated')`, job, order, time, time)
+    for (const [action, target] of [['login', 'login-' + minutes], ['settings.update', 'settings-' + minutes],
+      ['product.update', 'product-' + minutes], ['order.update', order], ['print.test', job]]) {
+      await run(env.DB, 'INSERT INTO audit_logs(actor,action,target,createdAt) VALUES(?,?,?,?)', 'seed', action, target, time)
+    }
+  }
+  await run(env.DB, "INSERT INTO audit_logs(actor,action,target,createdAt) VALUES('seed','order.update','audit-order-1500',?)", new Date(now).toISOString())
+  const get = async () => handle(new Request('https://loja.example/api/admin/audit', { headers: { cookie } }), env)
+  const response = await get()
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const { logs } = await response.json()
+  const seeded = logs.filter((log) => log.actor === 'seed')
+  assert.equal(seeded.length, 15)
+  for (const log of seeded) {
+    const minutes = Number(log.target.split('-').at(-1))
+    assert.ok([2, 300, 1380].includes(minutes))
+    assert.equal(log.expiresInMs, (1440 - minutes) * 60000)
+  }
+  t.mock.timers.setTime(now + 3600000)
+  const next = await (await get()).json()
+  assert.equal(next.logs.filter((log) => log.actor === 'seed').length, 10)
+  assert.equal((await one(env.DB, "SELECT count(*) AS n FROM audit_logs WHERE actor='seed'")).n, 36)
 })

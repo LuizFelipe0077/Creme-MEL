@@ -148,11 +148,9 @@ export async function login(db, req, data, ip) {
     hash = await digest(value),
     ttl = 8 * 3600
   await db.batch([
-    stmt(db, 'DELETE FROM sessions WHERE expires<=?', Date.now()),
     stmt(
       db,
-      'DELETE FROM limits WHERE expires<=? OR key=?',
-      Date.now(),
+      'DELETE FROM limits WHERE key=?',
       'login-user:' + (await digest(u.username.toLowerCase())),
     ),
     stmt(db, 'INSERT INTO sessions VALUES(?,?,?)', hash, account.id, Date.now() + ttl * 1000),

@@ -1,5 +1,6 @@
 import { ServerControl } from './ServerControl'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { KeyRound, Pencil, Plus } from 'lucide-react'
 import { api, useAction, useResource } from './api'
 import { Badge, Confirm, Empty, Feedback, Field, Form, Modal, PageTitle, State, useConfirmEdit } from './UI'
@@ -76,10 +77,54 @@ function UserEditor({ user, onClose }: { user: AdminUser | null; onClose(): void
     </Modal>
   )
 }
+function RecentAudit() {
+  const audit = useQuery({
+    queryKey: ['admin', 'audit'],
+    queryFn: async () => {
+      const startedAt = performance.now()
+      const { logs } = await api<{ logs: (AuditEntry & { expiresInMs: number })[] }>('audit')
+      return logs.map((entry) => ({ ...entry, deadline: startedAt + entry.expiresInMs }))
+    },
+    refetchInterval: 60_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    retry: false,
+  })
+  const [time, setTime] = useState(() => performance.now())
+  const entries = audit.data?.filter((entry) => entry.deadline > Math.max(time, performance.now()))
+  const deadline = Math.min(...(entries?.map((entry) => entry.deadline) ?? []))
+  const { refetch } = audit
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return
+    const timer = setTimeout(() => {
+      setTime(performance.now())
+      void refetch()
+    }, Math.max(1, Math.ceil(deadline - performance.now())))
+    return () => clearTimeout(timer)
+  }, [deadline, refetch])
+  return (
+    <section className="adm-panel adm-pad">
+      <h2>Auditoria recente <small className="adm-muted">— Últimas 24 horas</small></h2>
+      <State loading={audit.isLoading} error={audit.error} retry={refetch} />
+      {entries?.length === 0 && !audit.error && (
+        <p className="adm-muted">Nenhuma atividade registrada nas últimas 24 horas.</p>
+      )}
+      {entries?.map((l) => (
+        <div className="adm-list-row" key={l.id}>
+          <div>
+            <strong>{l.action}</strong>
+            <small>{l.actor} · {l.target}</small>
+          </div>
+          <small>{dateTime(l.createdAt)}</small>
+        </div>
+      ))}
+    </section>
+  )
+}
 function Security() {
   const confirmEdit = useConfirmEdit()
   const users = useResource<{ users: AdminUser[] }>('users'),
-    audit = useResource<{ logs: AuditEntry[] }>('audit'),
     [edit, setEdit] = useState<AdminUser | null | undefined>(undefined)
   return (
     <>
@@ -112,21 +157,7 @@ function Security() {
           </div>
         ))}
       </section>
-      <section className="adm-panel adm-pad">
-        <h2>Auditoria recente</h2>
-        <State loading={audit.isLoading} error={audit.error} retry={audit.refetch} />
-        {audit.data?.logs.map((l) => (
-          <div className="adm-list-row" key={l.id}>
-            <div>
-              <strong>{l.action}</strong>
-              <small>
-                {l.actor} · {l.target}
-              </small>
-            </div>
-            <small>{dateTime(l.createdAt)}</small>
-          </div>
-        ))}
-      </section>
+      <RecentAudit />
       {edit !== undefined && <UserEditor user={edit} onClose={() => setEdit(undefined)} />}
     </>
   )
