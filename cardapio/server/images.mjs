@@ -1,6 +1,6 @@
 import jpeg from 'jpeg-js'
 import { decode, encode, hasPngSignature, convertIndexedToRgb } from 'fast-png'
-import { bytes, uid, now, fail, HttpError, one, stmt, audit, settings, required } from './common.mjs'
+import { bytes, uid, now, fail, HttpError, all, one, stmt, guard, audit, settings, required } from './common.mjs'
 
 // Discard ancillary chunks (EXIF, comments, profiles) before letting the PNG decoder read them.
 async function readPng(source) {
@@ -118,32 +118,28 @@ export async function upload(env, req, user) {
   if (!extension || !actual || (extension === 'png' ? 'image/png' : 'image/jpeg') !== actual ||
       (file.type && file.type !== 'application/octet-stream' && file.type !== actual))
     fail(415, 'O nome, o formato e o tipo do arquivo precisam corresponder a uma imagem PNG ou JPEG.')
-  const im = await sanitizeImage(source),
-    id = uid()
-  await env.IMAGES.put(id, im.data, { httpMetadata: { contentType: im.mime } })
-  try {
-    await db.batch([
-      stmt(
-        db,
-        'INSERT INTO assets VALUES(?,?,?,?,?,?)',
-        id,
-        im.mime,
-        im.data.length,
-        im.width,
-        im.height,
-        now(),
-      ),
-      audit(db, user, 'image.upload', id),
-    ])
-  } catch (e) {
-    await env.IMAGES.delete(id)
-    throw e
-  }
+  const im = await sanitizeImage(source)
+  const id = uid(), owner = uid()
+  await stmt(db, "INSERT INTO asset_lifecycle(id,owner,state,unreferencedSince) VALUES(?,?,'uploading',?)",
+    id, owner, Date.now()).run()
+  const saved = await env.IMAGES.put(id, im.data, {
+    httpMetadata: { contentType: im.mime },
+    customMetadata: { owner },
+    onlyIf: { etagDoesNotMatch: '*' },
+  })
+  if (saved === null) fail(409, 'Tente enviar a imagem novamente.')
+  await db.batch([
+    guard(db, "EXISTS(SELECT 1 FROM asset_lifecycle WHERE id=? AND state='uploading')", id),
+    stmt(db, 'INSERT INTO assets VALUES(?,?,?,?,?,?)', id, im.mime, im.data.length, im.width, im.height, now()),
+    stmt(db, "UPDATE asset_lifecycle SET state='ready',unreferencedSince=? WHERE id=?", Date.now(), id),
+    audit(db, user, 'image.upload', id),
+  ])
   return { url: '/api/media/' + id, width: im.width, height: im.height, mime: im.mime }
 }
 export async function media(env, id) {
   if (!/^[a-f0-9-]{36}$/.test(id)) fail(404, 'Imagem ausente.')
-  const meta = required(await one(env.DB, 'SELECT mime FROM assets WHERE id=?', id), 'Imagem ausente.')
+  const meta = required(await one(env.DB, `SELECT mime FROM assets WHERE id=? AND NOT EXISTS(
+    SELECT 1 FROM asset_lifecycle WHERE id=assets.id AND state='deleting')`, id), 'Imagem ausente.')
   if (!env.IMAGES) fail(503, 'O armazenamento de fotos ainda não foi configurado.', 'MEDIA_UNAVAILABLE')
   const obj = required(await env.IMAGES.get(id), 'Imagem ausente.')
   return new Response(obj.body, {
@@ -154,4 +150,45 @@ export async function media(env, id) {
       'Content-Security-Policy': "default-src 'none'",
     },
   })
+}
+
+const hour = 60 * 60 * 1000
+const batchSize = 4
+
+export async function collectUnusedImages(env, time = Date.now()) {
+  if (env.MEDIA_CLEANUP !== '1' || !env.IMAGES?.head) return
+  const configuredHours = Number(env.MEDIA_GRACE_HOURS ?? 72)
+  const grace = Number.isFinite(configuredHours) ? Math.max(24, configuredHours) : 72
+  const cutoff = time - grace * hour
+  const db = env.DB
+  const candidates = await all(db, `SELECT id FROM asset_lifecycle
+    WHERE unreferencedSince<=? AND retryAt<=? AND state<>'protected'
+    ORDER BY unreferencedSince LIMIT ?`, cutoff, time, batchSize)
+  const report = { removed: 0, retry: 0, protected: 0 }
+  for (const { id } of candidates) {
+    const claim = await stmt(db, `UPDATE asset_lifecycle SET state='deleting',retryAt=?
+      WHERE id=? AND unreferencedSince<=? AND retryAt<=? AND state<>'protected'
+      AND NOT EXISTS(SELECT 1 FROM asset_references WHERE url='/api/media/'||asset_lifecycle.id)
+      RETURNING owner`, time + hour, id, cutoff, time).first()
+    if (!claim) continue
+    try {
+      const object = await env.IMAGES.head(id)
+      if (object && object.customMetadata?.owner !== claim.owner) {
+        await stmt(db, "UPDATE asset_lifecycle SET state='protected',unreferencedSince=NULL WHERE id=?", id).run()
+        report.protected++
+        continue
+      }
+      if (object) await env.IMAGES.delete(id)
+      await db.batch([
+        stmt(db, 'DELETE FROM assets WHERE id=?', id),
+        stmt(db, "DELETE FROM asset_lifecycle WHERE id=? AND state='deleting'", id),
+      ])
+      report.removed++
+    } catch {
+      // The reservation fences references until a later sweep confirms the outcome.
+      report.retry++
+    }
+  }
+  if (candidates.length) console.info('media.cleanup', report)
+  return report
 }

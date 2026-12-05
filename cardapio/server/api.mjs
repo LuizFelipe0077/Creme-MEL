@@ -34,7 +34,7 @@ import {
   authenticateAgent,
 } from './printing.mjs'
 import { dashboard } from './dashboard.mjs'
-import { upload, media } from './images.mjs'
+import { upload, media, collectUnusedImages } from './images.mjs'
 import { readGuest, startGuest, guestCookie, history, orderUpdates, readUpdates, guestOrderTable } from './guests.mjs'
 import { maintainOperationalData } from './retention.mjs'
 import { last24HoursStart } from './calendar.mjs'
@@ -361,6 +361,8 @@ async function dispatch(req, env) {
         },
         409,
       )
+    if (/image_reference_unavailable/i.test(err))
+      return json({ error: 'A imagem já não está disponível. Selecione ou envie outra imagem.', code: 'IMAGE_NOT_FOUND' }, 409)
     if (/CHECK constraint|FOREIGN KEY|tx_guard/i.test(err))
       return json(
         {
@@ -399,8 +401,10 @@ export async function handle(req, env) {
 }
 export default {
   fetch: handle,
-  async scheduled(_event, env) {
+  async scheduled(event, env) {
     await maintainOperationalData(env.DB)
     if (env.OPERATION_MODE === 'cloud') await finalizeDueOrders(env.DB)
+    if (Math.floor((event.scheduledTime ?? Date.now()) / 60_000) % 15 === 0)
+      await collectUnusedImages(env)
   },
 }

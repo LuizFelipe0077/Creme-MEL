@@ -864,3 +864,52 @@ test('a auditoria deixa de exibir um registro vencido mesmo com a resposta anter
   await expect(page.getByText('qa · evento-a-expirar')).toHaveCount(0)
   expect(requests).toBeGreaterThanOrEqual(2)
 })
+
+test('a troca de foto chega ao celular que já tem a foto anterior em cache', async ({ page, browser, baseURL }) => {
+  await signIn(page)
+  const suffix = randomUUID().slice(0, 6)
+  const categoryName = 'Fotos QA ' + suffix
+  const created = await page.request.post('/api/admin/categories', { data: { name: categoryName } })
+  expect(created.status()).toBe(201)
+  const { category } = await created.json()
+  const upload = async (shade: number) => {
+    const pixel = new PNG({ width: 2, height: 2 })
+    pixel.data.fill(shade)
+    const result = await page.request.post('/api/admin/uploads', {
+      multipart: { file: { name: 'foto.png', mimeType: 'image/png', buffer: PNG.sync.write(pixel) } },
+    })
+    expect(result.status()).toBe(201)
+    return (await result.json()).url as string
+  }
+  const original = await upload(160)
+  const first = await page.request.post('/api/admin/products', {
+    data: { name: 'Foto QA ' + suffix, category: category.id, imageUrl: original,
+      variants: [{ label: 'Unidade', cents: 1000 }] },
+  })
+  expect(first.status()).toBe(201)
+  const { product } = await first.json()
+  const phone = await browser.newPage({ baseURL, viewport: { width: 393, height: 850 }, isMobile: true, hasTouch: true })
+  try {
+    const openCategory = async () => {
+      await phone.getByRole('button', { name: 'Abrir lista de categorias' }).click()
+      await phone.getByRole('dialog').getByRole('button', { name: categoryName, exact: true }).click()
+      const photo = phone.locator('.cm-product-card img').first()
+      await photo.scrollIntoViewIfNeeded()
+      await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+      return photo
+    }
+    await phone.goto('/')
+    await expect(await openCategory()).toHaveAttribute('src', original)
+    const previous = await page.request.get('/api/catalog')
+    const replacement = await upload(215)
+    expect(replacement).not.toBe(original)
+    expect((await page.request.patch('/api/admin/products/' + product.id, { data: { imageUrl: replacement } })).ok()).toBeTruthy()
+    const projection = await page.request.get('/api/catalog', { headers: { 'If-None-Match': previous.headers().etag } })
+    expect(projection.status()).toBe(200)
+    expect(projection.headers().etag).not.toBe(previous.headers().etag)
+    await phone.reload()
+    await expect(await openCategory()).toHaveAttribute('src', replacement)
+  } finally {
+    await phone.close()
+  }
+})

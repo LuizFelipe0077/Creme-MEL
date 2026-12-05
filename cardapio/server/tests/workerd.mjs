@@ -22,7 +22,7 @@ const options = convertV4MiniflareOptions({
   d1Databases: ['DB'],
   r2Buckets: ['IMAGES'],
   resourcePersistencePath: persistence,
-  bindings: { PUBLIC_WEB_ORIGIN: publicOrigin, ...(cloud && { OPERATION_MODE: 'cloud' }) },
+  bindings: { PUBLIC_WEB_ORIGIN: publicOrigin, MEDIA_CLEANUP: '1', ...(cloud && { OPERATION_MODE: 'cloud' }) },
   assets: {
     directory: resolve('server', config.assets.directory),
     binding: config.assets.binding,
@@ -207,11 +207,13 @@ try {
     'foto.png',
   )
   const encoded = new Request('http://localhost/', { method: 'POST', body: f })
-  const upload = await mf.dispatchFetch('http://localhost/api/admin/uploads', {
+  const photoBody = new Uint8Array(await encoded.arrayBuffer())
+  const sendPhoto = () => mf.dispatchFetch('http://localhost/api/admin/uploads', {
     method: 'POST',
     headers: { cookie, 'content-type': encoded.headers.get('content-type') },
-    body: new Uint8Array(await encoded.arrayBuffer()),
+    body: photoBody,
   })
+  const upload = await sendPhoto()
   assert.equal(upload.status, 201, await upload.clone().text())
   const { url: mediaPath } = await upload.json()
   assert.equal((await mf.dispatchFetch(url + mediaPath)).headers.get('content-type'), 'image/png')
@@ -221,6 +223,20 @@ try {
     banners: [{ ...original[1], image: mediaPath, mobileImage: '' }],
   })
   await ask('PATCH', 'admin/featured', { ids: [original[1].productId] })
+  const canceled = await sendPhoto()
+  assert.equal(canceled.status, 201, await canceled.clone().text())
+  const { url: canceledPath } = await canceled.json()
+  const canceledId = canceledPath.slice(11)
+  const bucket = await mf.getR2Bucket('IMAGES')
+  assert.ok((await bucket.head(canceledId)).customMetadata.owner)
+  await db.prepare('UPDATE asset_lifecycle SET unreferencedSince=0 WHERE id=?').bind(canceledId).run()
+  const scheduled = await mf.getWorker()
+  const sweep = { cron: '* * * * *', scheduledTime: Math.floor(Date.now() / 900_000) * 900_000 }
+  await scheduled.scheduled(sweep)
+  await scheduled.scheduled(sweep)
+  assert.equal(await bucket.head(canceledId), null)
+  assert.equal((await mf.dispatchFetch(url + canceledPath)).status, 404)
+  assert.equal((await mf.dispatchFetch(url + mediaPath)).status, 200)
   const curated = await ask('GET', 'catalog')
   assert.deepEqual(
     curated.banners.map((banner) => [banner.id, banner.image]),
