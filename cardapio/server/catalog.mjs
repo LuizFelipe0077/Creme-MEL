@@ -103,7 +103,9 @@ export async function readCatalog(db) {
       'SELECT * FROM variants ORDER BY productId,position',
       'SELECT * FROM option_groups ORDER BY productId,position',
       'SELECT * FROM option_values ORDER BY productId,groupId,position',
-      'SELECT * FROM product_images ORDER BY productId,position',
+      `SELECT i.*,a.bytes FROM product_images i LEFT JOIN assets a
+        ON i.position=0 AND i.url GLOB '/api/media/*' AND a.id=substr(i.url,12)
+        ORDER BY i.productId,i.position`,
       'SELECT data FROM settings WHERE id=1',
       'SELECT value FROM revision WHERE id=1',
     ].map((sql) => stmt(db, sql)),
@@ -143,6 +145,7 @@ export async function readCatalog(db) {
     if (im.position === 0) {
       p.imageUrl = im.url
       p.imageAlt = im.alt
+      if (im.bytes > 0) p.imageBytes = im.bytes
     } else p.gallery.push(im.url)
   }
   const data = {

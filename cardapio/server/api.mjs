@@ -288,7 +288,7 @@ async function dispatch(req, env) {
       const tag = req.headers.get('if-none-match')
       const cacheHeaders = (revision) => ({
         'Cache-Control': 'public, max-age=0, must-revalidate',
-        ETag: '"catalog-home3-' + revision + '"',
+        ETag: '"catalog-photos-' + revision + '"',
       })
       if (tag) {
         const current = await one(db, 'SELECT value FROM revision WHERE id=1')

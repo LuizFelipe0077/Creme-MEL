@@ -31,6 +31,7 @@ export interface Product {
   category: CategoryId
   imageUrl?: string
   imageAlt?: string
+  imageBytes?: number
   gallery?: string[]
   imageFrames?: ProductImageFrames | null
   section?: string

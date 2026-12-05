@@ -3,7 +3,7 @@ import { ChevronRight, ChevronLeft, Grid2X2, SearchX, ShoppingCart, Plus } from 
 import { categoryName, searchProducts } from '../../domain/menu'
 import { defaultFeaturedImage } from '../../data/images'
 import { money, type Category, type Product } from '../../domain/types'
-import { ProductMedia } from '../../components/Media'
+import { cardPhotoSizes, ProductMedia } from '../../components/Media'
 import { CategoryMedia, categoryIcon } from '../../components/CategoryMedia'
 import type { FeaturedAppearance, ImageFrame } from '../../domain/home'
 import { Dialog, DialogTitle } from '../../components/ui/Dialog'
@@ -38,14 +38,24 @@ function NavigationCategoryIcon({ tile }: { tile: CategoryTile }) {
   return <Icon aria-hidden="true" />
 }
 
+function imageIntent(id: string, prepare: (id: string) => void) {
+  return {
+    onMouseEnter: () => prepare(id),
+    onFocus: () => prepare(id),
+    onPointerDown: () => prepare(id),
+  }
+}
+
 export function CategoryShortcuts({
   tiles,
   selected,
   choose,
+  onIntent,
 }: {
   tiles: CategoryTile[]
   selected: string
   choose(id: string): void
+  onIntent(id: string): void
 }) {
   const row = useRef<HTMLDivElement>(null)
   const [showList, setShowList] = useState(false)
@@ -146,6 +156,7 @@ export function CategoryShortcuts({
                   type="button"
                   key={tile.id}
                   aria-pressed={selected === tile.id}
+                  {...imageIntent(tile.id, onIntent)}
                   onClick={() => chooseFromList(tile.id)}
                 >
                   <NavigationCategoryIcon tile={tile} />
@@ -171,6 +182,7 @@ export function CategoryShortcuts({
             title={tile.name}
             className="cm-shortcut"
             aria-pressed={selected === tile.id}
+            {...imageIntent(tile.id, onIntent)}
             onClick={() => choose(tile.id)}
           >
             <CategoryMedia {...tile} />
@@ -185,9 +197,10 @@ type CardProps = {
   ordering: boolean
   product: Product
   grouped?: boolean
+  priority?: boolean
   onOpen(product: Product): void
 }
-function ProductCard({ ordering, product, grouped, onOpen }: CardProps) {
+function ProductCard({ ordering, product, grouped, priority, onOpen }: CardProps) {
   const cents = Math.min(...product.variants.map((v) => v.cents))
   const first = product.variants.find((v) => v.cents === cents)
   const name = product.name === 'Cappuccino Gelado — Ice Coffee' ? 'Cappuccino Gelado' : product.name
@@ -199,7 +212,7 @@ function ProductCard({ ordering, product, grouped, onOpen }: CardProps) {
         className="cm-card-photo"
         onClick={() => onOpen(product)}
       >
-        <ProductMedia product={product} editorial sizes="(max-width: 700px) 45vw, 270px" />
+        <ProductMedia product={product} editorial priority={priority} sizes={cardPhotoSizes} />
       </button>
       <div className="cm-card-info">
         <span className="cm-card-cat">{categoryName(product)}</span>
@@ -249,6 +262,7 @@ interface CatalogProps {
   query: string
   choose(id: string): void
   onOpen(product: Product): void
+  onIntent(id: string): void
 }
 export function Catalog({
   ordering,
@@ -259,6 +273,7 @@ export function Catalog({
   query,
   choose,
   onOpen,
+  onIntent,
 }: CatalogProps) {
   const search = query.trim()
   const showFullMenu = !search && selected === 'todos'
@@ -283,12 +298,13 @@ export function Catalog({
   function renderGrid(items: Product[], grouped = false) {
     return (
       <div className="cm-product-grid">
-        {items.map((product) => (
+        {items.map((product, index) => (
           <ProductCard
             ordering={ordering}
             key={product.id}
             product={product}
             grouped={grouped}
+            priority={!!category && !search && index === 0}
             onOpen={onOpen}
           />
         ))}
@@ -302,6 +318,7 @@ export function Catalog({
           <button
             type="button"
             key={tile.id}
+            {...imageIntent(tile.id, onIntent)}
             onClick={() => choose(tile.id)}
             aria-current={(!search && tile.id === selected) || undefined}
           >

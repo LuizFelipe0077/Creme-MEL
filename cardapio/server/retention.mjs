@@ -6,7 +6,7 @@ export async function maintainOperationalData(db) {
   const cutoff = last24HoursStart()
   await db.batch([
     stmt(db, `UPDATE orders SET labelReserved=0 WHERE number IN (
-      SELECT number FROM orders WHERE labelReserved=1
+      SELECT number FROM orders INDEXED BY orders_archive_candidates WHERE labelReserved=1
         AND status IN ('finalizado','cancelado') AND createdAt<=?
         AND NOT EXISTS(SELECT 1 FROM print_jobs WHERE orderId=orders.id
           AND status IN ('pending','reprint_requested','reserved','sending','uncertain'))

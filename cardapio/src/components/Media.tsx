@@ -67,17 +67,9 @@ const studio: Record<string, string> = {
   'cappuccino-gelado-ice-coffee': 'cafe',
   'diamante-negro-com-lacta': 'diamante',
 }
-export function ProductMedia({
-  product,
-  sizes = '260px',
-  className = '',
-  editorial = false,
-}: {
-  product: ProductPhotos
-  sizes?: string
-  className?: string
-  editorial?: boolean
-}) {
+export const cardPhotoSizes = '(max-width: 700px) 45vw, 270px'
+
+export function productCardPhoto(product: ProductPhotos, editorial: boolean) {
   const illustration = editorial && studio[product.id]
   const source = product.imageUrl
     ? upload(product.imageUrl, product.imageAlt || product.name)
@@ -88,6 +80,23 @@ export function ProductMedia({
     !product.imageUrl && (illustration === 'kitkat' || illustration === 'ouro')
       ? imageUrl('studio-' + illustration + '-mobile.webp')
       : undefined
+  return { source, mobileSource }
+}
+
+export function ProductMedia({
+  product,
+  sizes = '260px',
+  className = '',
+  editorial = false,
+  priority = false,
+}: {
+  product: ProductPhotos
+  sizes?: string
+  className?: string
+  editorial?: boolean
+  priority?: boolean
+}) {
+  const { source, mobileSource } = productCardPhoto(product, editorial)
   const [failed, setFailed] = useState('')
   const Icon = categoryIcons[product.category] || CupSoda
   return (
@@ -103,6 +112,7 @@ export function ProductMedia({
             width={source.width}
             height={source.height}
             loading="lazy"
+            fetchPriority={priority ? 'high' : undefined}
             decoding="async"
             style={editorial ? imageFrameStyle(product.imageFrames?.list) : undefined}
             onError={() => setFailed(source.src)}

@@ -4,6 +4,7 @@ import { imageUrl } from '../../data/images'
 import seed from '../../data/home-banners.json'
 import { bannerFrame, type Banner, type BannerDevice } from '../../domain/home'
 import type { Product } from '../../domain/types'
+import { menuPrefetchBudget } from './prefetch'
 import './hero.css'
 
 export const defaultBanners = seed as Banner[]
@@ -175,7 +176,9 @@ export function Hero({
   useEffect(() => {
     if (!nextUrl || !multi) return
     const timer = window.setTimeout(() => {
+      if (!menuPrefetchBudget(false)) return
       const image = new Image()
+      image.fetchPriority = 'low'
       image.src = nextUrl
     }, 700)
     return () => window.clearTimeout(timer)

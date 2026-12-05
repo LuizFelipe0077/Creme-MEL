@@ -6,6 +6,7 @@ import { Footer, Header, CartDock } from './components/Layout'
 import { Dialog, DialogTitle } from './components/ui/Dialog'
 import { Hero } from './features/catalog/Hero'
 import { Catalog, CategoryShortcuts, categoryTiles } from './features/catalog/Products'
+import { useCategoryPrefetch } from './features/catalog/prefetch'
 import { lineKey, productById } from './domain/menu'
 import { CUSTOMER_ORDER_REFRESH_MS } from './domain/order-sync'
 import type { CartLine, Product } from './domain/types'
@@ -205,6 +206,8 @@ function Menu() {
   const tiles = useMemo(() => categoryTiles(categories, featuredAppearance), [categories, featuredAppearance])
   const activeCategory =
     selected === 'todos' || tiles.some((tile) => tile.id === selected) ? selected : 'destaques'
+  const preparePhotos = useCategoryPrefetch(products, tiles, !demo && catalog.isSuccess && !catalog.isPlaceholderData)
+  const photoIntent = (id: string) => { if (id !== activeCategory) preparePhotos(id) }
   const count = lines.reduce((sum, line) => sum + line.quantity, 0)
   useEffect(() => {
     if (!toast) return
@@ -295,6 +298,7 @@ function Menu() {
           tiles={tiles}
           selected={query.trim() ? '' : activeCategory}
           choose={choose}
+          onIntent={photoIntent}
         />
         <Catalog
           ordering={ordering}
@@ -304,6 +308,7 @@ function Menu() {
           selected={activeCategory}
           query={query}
           choose={choose}
+          onIntent={photoIntent}
           onOpen={openProduct}
         />
       </main>
